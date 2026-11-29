@@ -24,7 +24,7 @@ jobs:
     name: Host tests and editor tests
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Firmware host tests
         run: make -C tests/host -j"$(nproc)"
       - name: Settings keys agree
@@ -39,7 +39,7 @@ jobs:
     runs-on: ubuntu-24.04
     needs: tests
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
       - name: Build with the published C-SKY image
@@ -48,7 +48,7 @@ jobs:
         run: tools/docker/csky-toolchain/run.sh make BOARD=dm32
       - name: Cache the C-SKY compiler (fallback)
         if: steps.image.outcome != 'success'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/toolchains/csky-elf
           key: csky-elf-${{ hashFiles('tools/build-csky-toolchain.sh', 'platform/hrc7000/platform.toml') }}
@@ -63,7 +63,7 @@ jobs:
       - name: Build the image (fallback)
         if: steps.image.outcome != 'success'
         run: PATH="$HOME/toolchains/csky-elf/bin:$PATH" make BOARD=dm32
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: w2wfp-dm32-firmware
           path: |
@@ -77,13 +77,13 @@ jobs:
     runs-on: ubuntu-24.04
     needs: [tests, firmware]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # the version is git describe's
       # W2WFP (docs/spec/w2wfp.md 34): the CPS ships the firmware it was built with; its flasher installs and updates
       # with it, no build to choose
       - name: The firmware, from the firmware job
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: w2wfp-dm32-firmware
           path: build/fw
@@ -98,7 +98,7 @@ jobs:
         run: |
           python3 -m pip install -q -r site/requirements.txt
           python3 site/build.py --out build/site
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: w2wfp-cps-site
           path: build/site
@@ -106,7 +106,7 @@ jobs:
       # The same site, firmware included, on GitHub Pages: the CPS and the installer in a browser (the public repo's
       # main branch and its version tags)
       - if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: build/site
 
@@ -118,17 +118,17 @@ jobs:
       contents: read
       actions: write   # to delete the site hand-off artifact
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - name: The site, from the site job
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: w2wfp-cps-site
           path: desktop/app
       - name: Delete the site hand-off (not a download of its own)
-        uses: geekyeggo/delete-artifact@v5
+        uses: geekyeggo/delete-artifact@v6
         with:
           name: w2wfp-cps-site
       - name: Check the site is there
@@ -143,7 +143,7 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npm run dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: w2wfp-cps-windows
           path: desktop/dist/*.exe
@@ -158,17 +158,17 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: w2wfp-dm32-firmware
           path: fw
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: w2wfp-cps-windows
           path: cps
       - name: Name the firmware
         run: cp fw/rfoundry_dm32.bin radioworks_dm32.bin
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: |
             radioworks_dm32.bin
@@ -188,4 +188,4 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
