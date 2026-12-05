@@ -8,9 +8,10 @@
 // ctx: { model, t, h, button, change, refresh }
 import { LIMITS } from "../codeplug/records.js";
 import { newContact, remove } from "../codeplug/model.js";
-import { ID_RANGES, MODES, CONTACT_COLORS, colorEntries, CONTACT_COLORS_MAX } from "../codeplug/contactmodes.js";
+import { ID_RANGES, MODE_CHOICES, CONTACT_COLORS, colorEntries, CONTACT_COLORS_MAX } from "../codeplug/contactmodes.js";
 import { LINKED } from "../codeplug/kpg.js";
 import { isTalkgroup, newFolder, removeFolder, FOLDERS_MAX, FOLDER_NAME_MAX } from "../codeplug/contactfolders.js";
+import { mdcView, mdcIdShow, mdcIdInput } from "./views.js";
 
 const TRUNK_MODE = { p25t: "p25", dmrt: "dmr" };
 // What is selected in each tab: { type: "section", trunked } | { type: "system", sys } | { type: "folder", f } |
@@ -19,6 +20,9 @@ const sel = { tg: { type: "section", trunked: false }, unit: { type: "section", 
 const open = new WeakSet();		// the folders and systems shown open
 const closed = new Set();		// "conv" / "trunk": the sections shown closed
 let multiOpen = null;		// the checkbox fold shown open (its key), kept across the redraw a tick causes
+// W2WFP: what each tab has ticked for a delete in bulk, so several talkgroups or radios go as one undo step. Kept
+// here, out of the tab, because a redraw (an undo, a rename) rebuilds the tree
+const marked = { tg: new Set(), unit: new Set() };
 
 // An NXDN conventional channel links to a system record too (kpg.js LINKED, type 4): it isn't trunked
 const trunked = (sys) => !!sys && sys.type !== 4;
@@ -39,12 +43,50 @@ export function treeSystems(m) {
 }
 
 export function talkgroupsTab(ctx, kind) {
-	const { model: m, t, h, button, change } = ctx;
+	const { model: m, t, h, button, change, confirmDialog } = ctx;
 	m.folders ??= [];
 	const tk = (k, v) => t(`editor.w2c.${k}`, v);
 	const edit = (fn) => change(t("editor.undo.edit"), fn);
 	const redraw = () => ctx.refresh();
-	const mine = (c) => (kind === "tg") === isTalkgroup(c);
+	// W2WFP (mdc1200.md 2): an MDC-1200 unit is not a radio of this tree and not a talkgroup of the other: the MDC-1200
+	// section below is where it lives, as a Kenwood's tree has it
+	const mine = (c) => c.mode !== "mdc" && (kind === "tg") === isTalkgroup(c);
+
+	// ── Ticking several at once ──
+	// A group's own Delete takes its whole group; this is for entries spread over groups, or a long list made by an
+	// import, where deleting one row at a time is no way to work. What the model no longer holds (an undo, a delete
+	// from the other tab) drops out of the set
+	const chosen = marked[kind];
+	for (const c of [...chosen]) if (!m.contacts.includes(c)) chosen.delete(c);
+	const listed = () => m.contacts.filter(mine);
+	const boxes = new Map();		// contact -> its row's box, for the ones drawn
+	const allCk = h("input", { type: "checkbox", id: `w2c-all-${kind}` });
+	const delBtn = button(tk("delete_selected", { n: 0 }), () => askDelete(), { danger: true, disabled: true });
+	const ticks = () => listed().filter((c) => chosen.has(c));
+	const syncBar = () => {
+		for (const [c, ck] of boxes) ck.checked = chosen.has(c);
+		const all = listed();
+		allCk.checked = all.length > 0 && all.every((c) => chosen.has(c));
+		delBtn.textContent = tk("delete_selected", { n: ticks().length });
+		delBtn.disabled = !ticks().length;
+	};
+	// Every entry the tab lists, a closed group's too: its rows aren't drawn, its entries are still here to go
+	allCk.addEventListener("change", () => {
+		for (const c of listed()) { if (allCk.checked) chosen.add(c); else chosen.delete(c); }
+		syncBar();
+	});
+	// One undo step for the lot; the confirm names the number, since one click can take a great many
+	const askDelete = () => {
+		const items = ticks();
+		if (!items.length) return;
+		const go = () => {
+			change(t("editor.undo.delete"), () => remove(m, "contacts", items));
+			for (const c of items) chosen.delete(c);
+		};
+		if (items.length < 2) return go();
+		const ask = confirmDialog || ((text, okLabel, onOk) => onOk());
+		ask(t("editor.delete_confirm", { n: items.length }), tk("delete_selected", { n: items.length }), go);
+	};
 	const systems = treeSystems(m), trunkSys = systems.filter((x) => !x.conv), convSys = systems.filter((x) => x.conv);
 	const sysName = (s) => systems.find((x) => x.sys === s)?.name ?? s?.name ?? "";
 	const range = (mode) => ID_RANGES[mode ?? "any"][kind === "tg" ? "group" : "private"];
@@ -64,30 +106,42 @@ export function talkgroupsTab(ctx, kind) {
 		: { trunk: node.type === "system" ? node.sys : null, folder: null };
 
 	// ── The tree ──
-	const folders = (trunk) => m.folders.filter((f) => f.kind === kind && (f.trunk ?? null) === trunk);
+	// A group made in the Trunked section before its system exists (f.trunked) is that section's own, not Conventional's
+	const folders = (trunk) => m.folders.filter((f) => f.kind === kind && (f.trunk ?? null) === trunk && (!!trunk || !f.trunked));
+	const loose = () => m.folders.filter((f) => f.kind === kind && !f.trunk && f.trunked);
 	const singles = (trunk) => m.contacts.filter((c) => mine(c) && !c.folder && (c.trunk ?? null) === trunk);
 	const members = (f) => m.contacts.filter((c) => c.folder === f);
 	const modePill = (mode) => (mode && mode !== "any" ? h("span", { class: `w2-pill w2-pill-${mode}` }, mode.toUpperCase()) : null);
 	const label = (c) => `${c.type === "all" ? tk("all_call") : c.id} · ${c.name}`;
 	const rows = [];
-	const row = (depth, text, node, { folder = false, count = null, mode = null, toggle = null } = {}) => {
+	const row = (depth, text, node, { folder = false, count = null, mode = null, toggle = null, check = null } = {}) => {
 		const b = h("button", { type: "button", class: "w2-tree-row" + (isSel(node) ? " w2-sel" : ""), style: `padding-left: ${0.5 + depth * 1.1}rem`,
 			"aria-expanded": toggle ? String(toggle.isOpen) : false, onclick: () => pick(node) },
 			h("span", { class: "w2-twisty", onclick: toggle ? (e) => { e.stopPropagation(); toggle.flip(); redraw(); } : null }, toggle ? (toggle.isOpen ? "▾" : "▸") : ""),
 			h("span", { class: folder ? "w2-ico-folder" : "w2-ico-item", "aria-hidden": "true" }),
 			h("span", { class: "w2-tree-name" }, text), modePill(mode), count != null ? h("span", { class: "w2-tree-count" }, String(count)) : null);
-		rows.push(b);
+		if (!check) return void rows.push(b);
+		// An entry: its box sits beside the row, not in the button (two controls sharing a line). Ticking one redraws
+		// nothing, so a tick over a long list stays quick and keeps the scroll where it was
+		const ck = h("input", { type: "checkbox", class: "w2-tree-check", "aria-label": label(check) });
+		ck.checked = chosen.has(check);
+		ck.addEventListener("change", () => { if (ck.checked) chosen.add(check); else chosen.delete(check); syncBar(); });
+		boxes.set(check, ck);
+		rows.push(h("div", { class: "w2-tree-line" }, ck, b));
 	};
-	const branch = (depth, trunk) => {
-		for (const f of folders(trunk)) {
+	const folderRows = (depth, list, trunk) => {
+		for (const f of list) {
 			const isOpen = open.has(f);
 			const ms = members(f);
 			row(depth, f.name, { type: "folder", f }, { folder: true, count: ms.length, mode: trunk ? null : f.mode,
 				toggle: { isOpen, flip: () => (isOpen ? open.delete(f) : open.add(f)) } });
-			if (isOpen) for (const c of ms) row(depth + 1, label(c), { type: "single", c });
+			if (isOpen) for (const c of ms) row(depth + 1, label(c), { type: "single", c }, { check: c });
 			if (isOpen && !ms.length) rows.push(h("p", { class: "small muted w2-tree-empty", style: `margin-left: ${2.6 + depth * 1.1}rem` }, tk("empty_group")));
 		}
-		for (const c of singles(trunk)) row(depth, label(c), { type: "single", c }, { mode: trunk ? null : c.mode });
+	};
+	const branch = (depth, trunk) => {
+		folderRows(depth, folders(trunk), trunk);
+		for (const c of singles(trunk)) row(depth, label(c), { type: "single", c }, { mode: trunk ? null : c.mode, check: c });
 	};
 	const conv = !closed.has("conv"), trk = !closed.has("trunk");
 	const sysRows = (list) => {
@@ -106,13 +160,25 @@ export function talkgroupsTab(ctx, kind) {
 		branch(1, null);
 		sysRows(convSys);	// NXDN conventional systems: a folder each, after the conventional groups
 	}
-	row(0, tk("trunked"), { type: "section", trunked: true }, { folder: true, count: m.contacts.filter((c) => mine(c) && trunked(c.trunk)).length,
+	// a list with no system yet is in this section too, and its talkgroups are counted with it
+	const looseSet = new Set(loose());
+	const nTrunk = m.contacts.filter((c) => mine(c) && (trunked(c.trunk) || (c.folder && looseSet.has(c.folder)))).length;
+	row(0, tk("trunked"), { type: "section", trunked: true }, { folder: true, count: nTrunk,
 		toggle: { isOpen: trk, flip: () => (trk ? closed.add("trunk") : closed.delete("trunk")) } });
 	if (trk) {
+		// The Trunked section's own lists: a group of talkgroups named now, tied to a system later
+		folderRows(1, loose(), null);
 		sysRows(trunkSys);
-		if (!trunkSys.length) rows.push(h("p", { class: "small muted w2-tree-empty" }, tk("no_trunked")));
+		if (!trunkSys.length && !loose().length) rows.push(h("p", { class: "small muted w2-tree-empty" }, tk("no_trunked")));
 	}
+	// W2WFP (mdc1200.md 2): MDC-1200 beside Conventional and Trunked, as a Kenwood's tree has it: the radio's own ID,
+	// the sidetone and the unit IDs this codeplug names, not a mode among the digital ones
+	const mdcUnits = () => m.contacts.filter((c) => c.mode === "mdc");
+	row(0, tk("mdc_section"), { type: "mdc" }, { folder: true, count: mdcUnits().length, mode: "mdc" });
+	syncBar();
 	const tree = h("div", { class: "w2-col w2-narrow w2-tree" }, h("h3", {}, t(kind === "tg" ? "editor.tab.talkgroups" : "editor.tab.w2contacts")),
+		// W2WFP: ticking several entries at once, and deleting them as one
+		h("div", { class: "w2-btns w2-bulk" }, h("span", { class: "small" }, allCk, " ", h("label", { for: allCk.id }, tk("select_all"))), delBtn),
 		h("div", { class: "w2-tree-rows", role: "tree" }, ...rows),
 		h("p", { class: "small muted" }, tk(kind === "tg" ? "tree_help_tg" : "tree_help_unit")));
 
@@ -130,7 +196,9 @@ export function talkgroupsTab(ctx, kind) {
 		el.addEventListener("change", () => onSet(el.value));
 		return el;
 	};
-	const modeSel = (value, onSet) => select(MODES.map((x) => [x, x === "any" ? tk("mode_any") : x.toUpperCase()]), value ?? "any", onSet);
+	// W2WFP (mdc1200.md 2): MDC 1200 is the FM channel's kind of contact, an MDC unit ID
+	const modeText = (x) => (x === "any" ? tk("mode_any") : x === "mdc" ? tk("mode_mdc") : x.toUpperCase());
+	const modeSel = (value, onSet) => select(MODE_CHOICES.map((x) => [x, modeText(x)]), value ?? "any", onSet);
 	// A fold of checkboxes (a radio's zones, a group's systems): the summary names what is ticked
 	const checkList = (key, items, chosen, label, onSet, none) => {
 		const d = h("details", { class: "w2-multi" });
@@ -187,13 +255,17 @@ export function talkgroupsTab(ctx, kind) {
 	// The New box: a single entry or a group, made in the node selected
 	const newBox = (where) => {
 		const box = h("div", { class: "w2-box" });
+		const listOnly = !!where.trunked;	// the Trunked section: a named list of talkgroups, no system yet
 		const state = { group: false, mode: where.folder?.mode ?? (where.trunk ? systems.find((s) => s.sys === where.trunk)?.mode : "any") ?? "any" };
 		const groupCk = h("input", { type: "checkbox", id: `w2c-new-group-${kind}` });
 		const nameIn = h("input", { type: "text", maxlength: 16, placeholder: tk("name") });
 		const idIn = h("input", { type: "text", maxlength: 8, inputmode: "numeric", placeholder: kind === "tg" ? tk("talkgroup") : tk("unit_id") });
 		const mSel = modeSel(state.mode, (v) => { state.mode = v; });
 		mSel.disabled = !!where.trunk || !!where.folder;
-		groupCk.disabled = !!where.folder;
+		mSel.disabled = mSel.disabled || listOnly;
+		groupCk.disabled = listOnly || !!where.folder;
+		groupCk.checked = listOnly;
+		idIn.disabled = groupCk.checked;
 		groupCk.addEventListener("change", () => { idIn.disabled = groupCk.checked; });
 		const create = () => {
 			const name = nameIn.value.trim();
@@ -201,7 +273,7 @@ export function talkgroupsTab(ctx, kind) {
 			if (groupCk.checked) {
 				if (m.folders.length >= FOLDERS_MAX) return void (err.textContent = tk("folders_full", { max: FOLDERS_MAX }));
 				edit(() => {
-					const f = newFolder({ name: name.slice(0, FOLDER_NAME_MAX), kind, mode: where.trunk ? "any" : state.mode, trunk: where.trunk });
+					const f = newFolder({ name: name.slice(0, FOLDER_NAME_MAX), kind, mode: where.trunk || listOnly ? "any" : state.mode, trunk: where.trunk, trunked: listOnly });
 					m.folders.push(f);
 					sel[kind] = { type: "folder", f };
 					open.add(f);
@@ -217,7 +289,7 @@ export function talkgroupsTab(ctx, kind) {
 				sel[kind] = where.folder ? { type: "folder", f: where.folder } : { type: "single", c };
 			});
 		};
-		box.append(h("h4", {}, where.folder ? tk(kind === "tg" ? "add_to" : "add_unit_to", { name: where.folder.name }) : tk(kind === "tg" ? "new_tg" : "new_unit")),
+		box.append(h("h4", {}, listOnly ? tk("new_list") : where.folder ? tk(kind === "tg" ? "add_to" : "add_unit_to", { name: where.folder.name }) : tk(kind === "tg" ? "new_tg" : "new_unit")),
 			h("div", { class: "form-grid" },
 				where.folder ? null : h("div", { class: "form-row" }, h("label", { for: groupCk.id }, groupCk, " ", tk(kind === "tg" ? "is_group_tg" : "is_group_unit"))),
 				field(tk("name"), nameIn), field(tk("mode"), mSel), field(kind === "tg" ? tk("talkgroup") : tk("unit_id"), idIn)),
@@ -225,13 +297,94 @@ export function talkgroupsTab(ctx, kind) {
 		return box;
 	};
 
+	// ── MDC-1200 (mdc1200.md 2): the radio's own ID, the sidetone, and the unit IDs this codeplug decodes. One ID for the
+	// whole radio; the numbers are the four hexadecimal digits a Kenwood's or a Motorola's CPS shows ──
+	const mdcPane = () => {
+		const g = m.general;
+		const units = () => m.contacts.filter((c) => c.mode === "mdc");
+		// The ID box: the four hexadecimal digits, or the decimal number, as the tick box below says
+		const idIn = (value, onSet) => {
+			const el = h("input", { type: "text", maxlength: mdcView.decimal ? 5 : 4, value: mdcIdShow(value) });
+			el.addEventListener("change", () => onSet(el.value.trim(), el));
+			return el;
+		};
+		// An ID in the view's own form, at least lo (the radio's may be 0: no ID at all)
+		const idOk = (v, lo) => {
+			const p = mdcIdInput(v);
+			return !p.error && p.value >= lo;
+		};
+		const bad = () => tk(mdcView.decimal ? "mdc_dec_bad" : "mdc_id_bad");
+		const decCk = h("input", { type: "checkbox", id: "w2-mdc-dec" });
+		decCk.checked = mdcView.decimal;
+		decCk.addEventListener("change", () => { mdcView.decimal = decCk.checked; redraw(); });
+		const radioId = idIn(g.mdcId, (v, el) => {
+			const s2 = v === "" ? "0" : v;
+			if (!idOk(s2, 0)) return void ((err.textContent = bad()), (el.value = mdcIdShow(g.mdcId)));
+			err.textContent = "";
+			edit(() => { g.mdcId = mdcIdInput(s2).value; });
+		});
+		const side = h("input", { type: "checkbox", id: "w2-mdc-side" });
+		side.checked = !!g.mdcSidetone;
+		side.addEventListener("change", () => edit(() => { g.mdcSidetone = side.checked ? 1 : 0; }));
+		const rowFor = (c, i) => {
+			const idCell = idIn(c.id, (v, el) => {
+				if (!idOk(v, 1)) return void ((err.textContent = bad()), (el.value = mdcIdShow(c.id)));
+				err.textContent = "";
+				edit(() => { c.id = mdcIdInput(v).value; });
+			});
+			const nm = textIn(c.name, 16, (v, el) => (v ? edit(() => { c.name = v; }) : void (el.value = c.name)));
+			return h("tr", {}, h("td", {}, String(i + 1)), h("td", {}, idCell), h("td", {}, nm), h("td", {}, usedBy(c)),
+				h("td", {}, button(tk("delete"), () => edit(() => remove(m, "contacts", [c])), { quiet: true })));
+		};
+		const table = h("table", { class: "w2-list w2-edit" },
+			h("thead", {}, h("tr", {}, h("th", {}, "#"), h("th", {}, tk(mdcView.decimal ? "mdc_id_dec" : "mdc_id")), h("th", {}, tk("name")),
+				h("th", {}, tk("used_by")), h("th", {}, ""))),
+			h("tbody", {}, ...units().map(rowFor)));
+		// A new one: its name and its ID, typed in hexadecimal as the fields above
+		const nameIn = h("input", { type: "text", maxlength: 16, placeholder: tk("name") });
+		const newId = idIn("", () => {});
+		const create = () => {
+			const name = nameIn.value.trim();
+			if (!name) return void (err.textContent = tk("name_needed"));
+			const v = newId.value.trim();
+			if (!idOk(v, 1)) return void (err.textContent = bad());
+			if (full()) return void (err.textContent = tk("contacts_full", { max: LIMITS.contacts }));
+			edit(() => { m.contacts.push(newContact({ name, id: mdcIdInput(v).value, type: "private", mode: "mdc", timeslot: 0 })); });
+		};
+		return h("div", { class: "w2-col" },
+			crumbs(tk("mdc_section")),
+			h("div", { class: "w2-box" }, h("h4", {}, tk("mdc_section")),
+				h("div", { class: "form-grid" },
+					field(tk(mdcView.decimal ? "mdc_radio_id_dec" : "mdc_radio_id"), radioId),
+					h("div", { class: "form-row" }, h("label", { for: side.id }, side, " ", tk("mdc_sidetone"))),
+					h("div", { class: "form-row" }, h("label", { for: decCk.id }, decCk, " ", tk("mdc_decimal"))),
+					h("p", { class: "small muted" }, tk(mdcView.decimal ? "mdc_dec_help_dec" : "mdc_dec_help")),
+					h("p", { class: "small muted" }, tk("mdc_trigger_note")))),
+			h("div", { class: "w2-box" }, h("h4", {}, tk("mdc_list"), h("span", { class: "small muted" }, `  ${units().length}`)),
+				h("div", { class: "w2-scroll" }, table), err,
+				h("div", { class: "form-grid" }, field(tk("name"), nameIn), field(tk(mdcView.decimal ? "mdc_id_dec" : "mdc_id"), newId)),
+				h("div", { class: "w2-btns" }, button(tk("create"), create, { primary: true }))));
+	};
+
 	// ── The right side for what is selected ──
 	let right;
-	if (at.type === "folder") {
+	if (at.type === "mdc") {
+		right = mdcPane();
+	} else if (at.type === "folder") {
 		const f = at.f, ms = members(f);
 		const nameIn = textIn(f.name, FOLDER_NAME_MAX, (v, el) => (v ? edit(() => { f.name = v; }) : void (el.value = f.name)));
 		const settings = [field(tk("name"), nameIn)];
-		if (!f.trunk) {
+		if (f.trunked) {
+			// The Trunked section's own list: tied to a trunked system now, or later. Its entries move with it
+			const tr = systems.filter((x) => !x.conv);
+			const cur = f.trunk ? String(tr.findIndex((x) => x.sys === f.trunk)) : "";
+			settings.push(field(tk("system"), select([["", tk("system_none")], ...tr.map((x, i) => [i, x.name])], cur, (v) => edit(() => {
+				f.trunk = v === "" ? null : tr[Number(v)].sys;
+				if (f.trunk) for (const c of ms) if (!c.trunk) c.trunk = f.trunk;
+			}))));
+			if (!tr.length) settings.push(h("p", { class: "small muted" }, tk("system_none_help")));
+		}
+		if (!f.trunk && !f.trunked) {
 			settings.push(field(tk("mode"), modeSel(f.mode, (v) => edit(() => {
 				f.mode = v;
 				for (const c of ms) if (v === "any") delete c.mode; else c.mode = v;	// the group's mode is every member's
@@ -287,7 +440,7 @@ export function talkgroupsTab(ctx, kind) {
 			});
 		};
 		right = h("div", { class: "w2-col" },
-			crumbs(trunked(f.trunk) ? tk("trunked") : tk("conventional"), ...(f.trunk ? [sysName(f.trunk)] : []), f.name),
+			crumbs(f.trunked || trunked(f.trunk) ? tk("trunked") : tk("conventional"), ...(f.trunk ? [sysName(f.trunk)] : []), f.name),
 			h("div", { class: "w2-box" }, h("h4", {}, tk(kind === "tg" ? "group_tg" : "group_unit"), h("span", { class: "small muted" }, `  ${ms.length}`)),
 				h("div", { class: "form-grid" }, ...settings),
 				h("div", { class: "w2-btns" }, button(tk("delete_group"), () => edit(() => removeFolder(m, f, (cs) => remove(m, "contacts", cs))), { danger: true })),
@@ -336,7 +489,8 @@ export function talkgroupsTab(ctx, kind) {
 		right = h("div", { class: "w2-col" },
 			crumbs(...(at.type === "system" ? [tk(trunked(at.sys) ? "trunked" : "conventional"), title] : [title])),
 			at.type === "section" && at.trunked
-				? h("div", { class: "w2-box" }, h("p", { class: "muted" }, trunkSys.length ? tk("pick_system") : tk("no_trunked")))
+				? h("div", {}, h("div", { class: "w2-box" }, h("p", { class: "muted" }, trunkSys.length ? tk("pick_system") : tk("no_trunked"))),
+					newBox({ trunk: null, folder: null, trunked: true }))
 				: newBox({ trunk, folder: null }),
 			err);
 	}

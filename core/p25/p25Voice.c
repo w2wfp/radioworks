@@ -5,6 +5,9 @@
 #if CONFIG_P25 && CONFIG_IMBE	// the whole file
 #include "p25Voice.h"
 #include "radio/voice_audio.h"
+#if CONFIG_PAGER
+#include "radio/pager.h"
+#endif
 
 #include <stddef.h>
 #include <string.h>
@@ -280,7 +283,12 @@ void p25VoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 			imbe_dec_init(&dec);
 		}
 		rx_block(spk);
-		voice_audio_rx(spk, AUDIO_BLOCK_SAMPLES);	// W2WFP: the gate and the speaker's EQ (w2wfp.md 36)
+		voice_audio_rx(spk, AUDIO_BLOCK_SAMPLES);
+#if CONFIG_PAGER
+		if (pager_on()) {
+			pager_audio(spk, AUDIO_BLOCK_SAMPLES);	// W2WFP: a page heard on this channel (docs/spec/paging.md 2)
+		}
+#endif	// W2WFP: the gate and the speaker's EQ (w2wfp.md 36)
 	}
 	p25_voice_mixer_t mix = LOAD(mixer);
 	if (mix != NULL && mix(spk)) {

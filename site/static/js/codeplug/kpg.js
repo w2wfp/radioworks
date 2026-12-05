@@ -119,7 +119,7 @@ export function syncKpg(m) {
 		if (s.rxList && !(m.rxLists ?? []).includes(s.rxList)) s.rxList = null;	// the list was deleted
 		// Group ID Scan: every digital channel of the system hears the system's list
 		// (not NXDN: its receive doesn't read the list, and its PTT would call the list's first group)
-		if (s.rxList && c.kind !== 4 && (c.kind || c.mode === "dmr")) c.rxList = s.rxList;
+		// W2WFP (w2wfp.md 9): Group ID scan is the channel's own: a system's stored list no longer sets its channels
 		if (s.tot != null) c.tot = s.tot;
 		// Analog bandwidth (Kenwood Wide/Narrow): every analog channel of the system
 		if (s.bw != null && !c.kind && c.mode === "fm") c.bw = s.bw;

@@ -230,8 +230,14 @@ static void test_full(void)
 	CHECK(zone_edit_create(&z, NULL) == ZONE_EDIT_OK);
 	uint16_t full = (uint16_t)(codeplug_zone_count() - 1u);
 	CHECK(codeplug_zone(full, &z) && z.count == CODEPLUG_ZONE_MAX);
-	CHECK(codeplug_set_channel(100, &c));
-	CHECK(zone_edit_insert(full, 0, 100) == ZONE_EDIT_FULL);
+	// The zone is 80 channels in the stock record and 20 in its extension: the radio reads all 100 after a power cycle,
+	// and another tool still reads the first 80 there
+	boot_again();
+	CHECK(codeplug_zone(full, &z) && z.count == CODEPLUG_ZONE_MAX);
+	CHECK(z.channels[0] == 1 && z.channels[79] == 80 && z.channels[99] == 100);
+	// A channel the full zone doesn't hold yet
+	CHECK(codeplug_set_channel(101, &c));
+	CHECK(zone_edit_insert(full, 0, 101) == ZONE_EDIT_FULL);
 	uint16_t n = codeplug_free_channel();
 	CHECK(zone_edit_add_new(full, 0, n, &c) == ZONE_EDIT_FULL && !codeplug_channel(n, &c));
 	// The zone limit

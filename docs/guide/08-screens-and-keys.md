@@ -60,7 +60,7 @@ Standard Time). Daylight saving time is not applied. No GPS fix, no clock.
 
 ## Simple mode
 
-Radio tab: **Home layout**, **Simple**. Home then shows only the zone and the channel name, big, like a Kenwood. No
+Radio tab: **Home layout**, **Simple**. Home then shows only the zone and the channel name, big, like a commercial radio. No
 frequency, no talkgroup, no color code clutter. When someone talks, it shows **who** (their name or ID) in large
 letters. While you talk it shows TALKING and the time.
 

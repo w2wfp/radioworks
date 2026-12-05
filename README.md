@@ -9,7 +9,7 @@
 
 **Free firmware that makes a Baofeng DM-32UV work more like a professional radio.** It does DMR, P25, NXDN and FM,
 follows P25 trunked systems, talks to Kenwood NXDN radios and repeaters, and comes with its own programming software
-for Windows.
+for Windows and macOS.
 
 <p align="center">
 <a href="https://ko-fi.com/w2wfp"><img src="https://img.shields.io/badge/Support%20RadioWorks-Ko--fi-D4A536?logo=ko-fi&logoColor=white" alt="Support RadioWorks on Ko-fi"></a>
@@ -30,8 +30,10 @@ for Windows.
 New here? Read the **[RadioWorks User Guide](docs/guide/README.md)**.
 
 
-1. **Download** the latest **W2WFP RadioWorks CPS** from [Releases](https://github.com/w2wfp/radioworks/releases/latest). Pick the Setup file to
-   install it, or the Portable file to run it without installing.
+1. **Download** the latest **W2WFP RadioWorks CPS** from [Releases](https://github.com/w2wfp/radioworks/releases/latest).
+   On Windows, pick the Setup file to install it or the Portable file to run it without installing. On a Mac, pick the
+   `.dmg` for your chip (Apple silicon: `arm64`, Intel: `x64`), drag it to Applications, and right-click → Open the first
+   time (the program is not signed with an Apple Developer ID).
 2. **Plug in** your DM-32UV with its programming cable.
 3. **Install:** open the CPS, choose **Install**, and follow the steps. The program backs up your radio first. The
    firmware comes inside the program, so there is nothing to build or download.
@@ -57,7 +59,7 @@ Rather use a browser? The same CPS and installer run in Chrome or Edge at
 | **Simple mode** | A Kenwood-style home screen: zone and channel, who is talking, nothing else |
 | **Night mode** | A dim red or green screen for dark places |
 | **Imports** | Paste a RadioReference page or an EZ Trunk table to build channels, talkgroups and trunked systems |
-| **Programming software** | A Windows program with the installer, the codeplug editor and the firmware all in one |
+| **Programming software** | A Windows and macOS program with the installer, the codeplug editor and the firmware all in one |
 
 ## Good to know
 

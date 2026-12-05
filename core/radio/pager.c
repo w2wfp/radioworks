@@ -1,0 +1,736 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+// Two-tone sequential and QCII paging (radio/pager.h, docs/spec/paging.md): the QCII tone plan, the channel record,
+// the decoder that watches the received audio for the two tones in order, and the two minute alert that follows.
+#include <string.h>
+#include "radio/pager.h"
+#include "config.h"
+
+#if CONFIG_PAGER
+
+// --- The QCII one plus one plan (docs/spec/paging.md 4) ---
+//
+// Eight tone groups of ten tones, in Hz x 10, from the standard Quik-Call II tables (Motorola / Midian tone signaling
+// charts). Group 3's second tone is 296.5 Hz on the charts this was taken from.
+static const uint16_t qcii_plan[8][10] = {
+	// Reed group 1
+	{ 3490, 3685, 3890, 4108, 4337, 4579, 4835, 5105, 5390, 3305 },
+	// Reed group 2
+	{ 6009, 6345, 6699, 7073, 7468, 7885, 8325, 8790, 9281, 5691 },
+	// Reed group 3
+	{ 2885, 2965, 3047, 3130, 9537, 9799, 10069, 10347, 10632, 10924 },
+	// Reed group 4
+	{ 3396, 3586, 3786, 3998, 4221, 4457, 4705, 4968, 5246, 3217 },
+	// Reed group 5
+	{ 5848, 6174, 6519, 6883, 7268, 7674, 8102, 8555, 9032, 5539 },
+	// Reed group 6
+	{ 11534, 11852, 12178, 12514, 12858, 13212, 13576, 13950, 14334, 11225 },
+	// Reed group 10
+	{ 15135, 15552, 15980, 16420, 16872, 17337, 17815, 18305, 18810, 14729 },
+	// Reed group 11
+	{ 19890, 20438, 20945, 21556, 22122, 22717, 23346, 24010, 24682, 19302 },
+};
+
+// A cap code's first digit picks the group tone A and the group tone B come from (Table 1 of the general encoding
+// plan): 1 -> 1/1, 2 -> 2/2, 3 -> 1/2, 4 -> 4/4, 5 -> 5/5, 6 -> 2/1, 7 -> 4/5, 8 -> 5/4, 9 -> 2/4, 0 -> 4/2
+static const uint8_t cap_groups[10][2] = {
+	{ 4, 2 }, { 1, 1 }, { 2, 2 }, { 1, 2 }, { 4, 4 }, { 5, 5 }, { 2, 1 }, { 4, 5 }, { 5, 4 }, { 2, 4 },
+};
+
+// The row of a tone group number in qcii_plan (-1: not a group a cap code uses)
+static int plan_row(unsigned group)
+{
+	switch (group) {
+	case 1: return 0;
+	case 2: return 1;
+	case 3: return 2;
+	case 4: return 3;
+	case 5: return 4;
+	case 6: return 5;
+	case 10: return 6;
+	case 11: return 7;
+	default: return -1;
+	}
+}
+
+bool pager_qcii_tones(uint16_t cap, uint16_t *a_hz10, uint16_t *b_hz10)
+{
+	if (cap < PAGER_CAP_MIN || cap > PAGER_CAP_MAX) {
+		return false;
+	}
+	unsigned d = cap / 100u, t = cap / 10u % 10u, u = cap % 10u;
+	// A cap code's digits are tone numbers 0-9; tone number 0 is the group's tenth tone
+	unsigned ta = t == 0 ? 9u : t - 1u, tb = u == 0 ? 9u : u - 1u;
+	int ra = plan_row(cap_groups[d][0]), rb = plan_row(cap_groups[d][1]);
+	if (ra < 0 || rb < 0) {
+		return false;
+	}
+	if (a_hz10 != NULL) {
+		*a_hz10 = qcii_plan[ra][ta];
+	}
+	if (b_hz10 != NULL) {
+		*b_hz10 = qcii_plan[rb][tb];
+	}
+	return true;
+}
+
+// --- The channel's record (paging.md 3) ---
+
+static uint16_t rd16(const uint8_t *b)
+{
+	return (uint16_t)(b[0] | (uint16_t)b[1] << 8);
+}
+
+static void wr16(uint8_t *b, uint16_t v)
+{
+	b[0] = (uint8_t)(v & 0xFFu);
+	b[1] = (uint8_t)(v >> 8);
+}
+
+// A length in PAGER_LEN_UNIT units, rounded, as long as a tone may be programmed for
+static unsigned len_units(uint16_t ms)
+{
+	unsigned u = ((unsigned)ms + PAGER_LEN_UNIT / 2u) / PAGER_LEN_UNIT;
+	unsigned max = PAGER_LEN_MAX_MS / PAGER_LEN_UNIT;
+	return u > max ? max : u;
+}
+
+// The same length in the one byte an older record has for it: 25.5 s at most
+static unsigned len_units_u8(uint16_t ms)
+{
+	unsigned u = len_units(ms);
+	return u > 255u ? 255u : u;
+}
+
+// A length the record leaves empty: tone A and B take the standard, and tones C and D run tone B's (paging.md 3.1),
+// so a page of three or four tones reads as one pair's timing until the operator sets their own
+void pager_lengths(pager_cfg_t *cfg)
+{
+	if (cfg->a_ms == 0 && cfg->a_hz10 != 0) {
+		cfg->a_ms = PAGER_STD_A_MS;
+	}
+	if (cfg->b_ms == 0) {
+		cfg->b_ms = PAGER_STD_B_MS;
+	}
+	if (cfg->c_ms == 0) {
+		cfg->c_ms = cfg->b_ms;
+	}
+	if (cfg->d_ms == 0) {
+		cfg->d_ms = cfg->b_ms;
+	}
+}
+
+bool pager_rec_decode(const uint8_t *v, int len, pager_cfg_t *cfg)
+{
+	memset(cfg, 0, sizeof *cfg);
+	if (v == NULL || len < 1) {
+		return false;
+	}
+	uint8_t b[PAGER_REC_LEN] = { 0 };
+	unsigned have = (unsigned)len < PAGER_REC_LEN ? (unsigned)len : PAGER_REC_LEN;
+	memcpy(b, v, have);
+	unsigned kind = (b[0] >> 1) & 0x03u;
+	cfg->kind = (uint8_t)kind;
+	cfg->cap = rd16(&b[2]);
+	cfg->a_hz10 = rd16(&b[4]);
+	cfg->b_hz10 = rd16(&b[6]);
+	cfg->a_ms = (uint16_t)(b[8] * PAGER_LEN_UNIT);
+	cfg->b_ms = (uint16_t)(b[9] * PAGER_LEN_UNIT);
+	// A version 1 record is ten bytes: its bytes 10-13 are not there, so a page it names has two tones, as it did
+	unsigned extra = (unsigned)(b[1] & 0x03u);	// 0: A,B; 1: A,B,C; 2: A,B,C,D
+	if (extra > 2) {
+		return false;
+	}
+	if (extra >= 1) {
+		cfg->c_hz10 = rd16(&b[10]);
+	}
+	if (extra >= 2) {
+		cfg->d_hz10 = rd16(&b[12]);
+	}
+	// A version 3 record carries each length in sixteen bits, so a tone may run the full PAGER_LEN_MAX_MS: a zero keeps
+	// what the older bytes said (or the standard), which is how a record the editor writes still reads on older firmware
+	// A version 4 record names the tones the page is sent with, where they differ from the ones it listens for:
+	// 0 is the decoder's pair, so every older record pages as it always did
+	if (have >= PAGER_REC_LEN) {
+		cfg->ea_hz10 = rd16(&b[22]);
+		cfg->eb_hz10 = rd16(&b[24]);
+		if ((cfg->ea_hz10 != 0 && (cfg->ea_hz10 < PAGER_HZ10_MIN || cfg->ea_hz10 > PAGER_HZ10_MAX)) ||
+		    (cfg->eb_hz10 != 0 && (cfg->eb_hz10 < PAGER_HZ10_MIN || cfg->eb_hz10 > PAGER_HZ10_MAX))) {
+			return false;		// a tone off the band: not a record this firmware pages with
+		}
+	}
+	if (have >= PAGER_REC_V3_LEN) {
+		const uint16_t len16[4] = { rd16(&b[14]), rd16(&b[16]), rd16(&b[18]), rd16(&b[20]) };
+		for (int i = 0; i < 4; i++) {
+			if (len16[i] > PAGER_LEN_MAX_MS / PAGER_LEN_UNIT) {
+				return false;		// longer than a tone may be programmed: not a record this firmware plays
+			}
+		}
+		if (len16[0] != 0) {
+			cfg->a_ms = (uint16_t)(len16[0] * PAGER_LEN_UNIT);
+		}
+		if (len16[1] != 0) {
+			cfg->b_ms = (uint16_t)(len16[1] * PAGER_LEN_UNIT);
+		}
+		cfg->c_ms = (uint16_t)(len16[2] * PAGER_LEN_UNIT);
+		cfg->d_ms = (uint16_t)(len16[3] * PAGER_LEN_UNIT);
+	}
+	if ((b[0] & 0x01u) == 0 || kind == PAGER_OFF) {
+		cfg->kind = PAGER_OFF;		// a channel with no pager, or one the CPS switched off
+		return true;
+	}
+	if (kind >= PAGER_KINDS) {
+		return false;
+	}
+	// A cap code belongs to a QCII page: the plan picks that page's two tones. On a two-tone page it is a leftover (the
+	// editor's own default, which picking Two-tone used to leave in the record), so the record's tones win and the cap is
+	// dropped: throwing the pager away over it leaves the channel deaf, a fault that looks like a radio that can't decode
+	if (kind == PAGER_QCII) {
+		if (cfg->cap != PAGER_CAP_NONE && !pager_qcii_tones(cfg->cap, &cfg->a_hz10, &cfg->b_hz10)) {
+			return false;
+		}
+	} else {
+		cfg->cap = PAGER_CAP_NONE;
+	}
+	const uint16_t hz[4] = { cfg->a_hz10, cfg->b_hz10, cfg->c_hz10, cfg->d_hz10 };
+	for (int i = 0; i < 4; i++) {
+		if (hz[i] != 0 && (hz[i] < PAGER_HZ10_MIN || hz[i] > PAGER_HZ10_MAX)) {
+			return false;
+		}
+	}
+	// A page's tones come in order: no tone A means tone B alone (a group call), and then nothing follows it
+	if (extra >= 1 && (cfg->c_hz10 == 0 || cfg->b_hz10 == 0)) {
+		return false;			// it says three or four tones and hasn't got them
+	}
+	if (extra >= 2 && cfg->d_hz10 == 0) {
+		return false;
+	}
+	if (cfg->a_hz10 == 0 && (cfg->c_hz10 != 0 || cfg->d_hz10 != 0)) {
+		return false;			// B alone, or A first: a page's tones are contiguous
+	}
+	pager_lengths(cfg);
+	if (cfg->a_hz10 == 0 && cfg->cap == PAGER_CAP_NONE) {
+		cfg->a_ms = 0;			// a group call: tone B alone, and whatever length B has
+	}
+	if (cfg->b_hz10 == 0) {
+		return false;			// nothing to hear
+	}
+	return true;
+}
+
+void pager_rec_encode(const pager_cfg_t *cfg, uint8_t out[PAGER_REC_LEN])
+{
+	memset(out, 0, PAGER_REC_LEN);
+	if (cfg->kind != PAGER_OFF && cfg->kind < PAGER_KINDS) {
+		out[0] = (uint8_t)(0x01u | (cfg->kind & 0x03u) << 1);
+	}
+	// How many tones past A (paging.md 3): 0 for two, 1 for three, 2 for four
+	out[1] = (uint8_t)(cfg->d_hz10 != 0 ? 2u : cfg->c_hz10 != 0 ? 1u : 0u);
+	// Only a QCII page carries a cap code: a two-tone page's record leaves it 0, so what this writes never leaves the
+	// radio a cap code it has to ignore
+	out[2] = (uint8_t)(cfg->kind == PAGER_QCII ? cfg->cap & 0xFFu : 0u);
+	out[3] = (uint8_t)(cfg->kind == PAGER_QCII ? cfg->cap >> 8 : 0u);
+	out[4] = (uint8_t)(cfg->a_hz10 & 0xFFu);
+	out[5] = (uint8_t)(cfg->a_hz10 >> 8);
+	out[6] = (uint8_t)(cfg->b_hz10 & 0xFFu);
+	out[7] = (uint8_t)(cfg->b_hz10 >> 8);
+	// The standard lengths are stored as 0, so a record made by hand and one made by the editor read the same; the
+	// bytes 8 and 9 hold what an older firmware can (25.5 s at most), and the sixteen bit lengths past them hold the rest
+	out[8] = (uint8_t)len_units_u8(cfg->a_ms == PAGER_STD_A_MS || cfg->a_hz10 == 0 ? 0 : cfg->a_ms);
+	out[9] = (uint8_t)len_units_u8(cfg->b_ms == PAGER_STD_B_MS ? 0 : cfg->b_ms);
+	// The third and fourth tones, only when the record says the page has them (out[1])
+	if (out[1] >= 1u) {
+		out[10] = (uint8_t)(cfg->c_hz10 & 0xFFu);
+		out[11] = (uint8_t)(cfg->c_hz10 >> 8);
+	}
+	if (out[1] >= 2u) {
+		out[12] = (uint8_t)(cfg->d_hz10 & 0xFFu);
+		out[13] = (uint8_t)(cfg->d_hz10 >> 8);
+	}
+	// The four lengths as version 3 holds them: tone A and B keep 0 for the standard, as bytes 8 and 9 do, and tones C
+	// and D 0 for tone B's length
+	wr16(&out[14], (uint16_t)(cfg->a_ms == PAGER_STD_A_MS || cfg->a_hz10 == 0 ? 0 : len_units(cfg->a_ms)));
+	wr16(&out[16], (uint16_t)(cfg->b_ms == PAGER_STD_B_MS ? 0 : len_units(cfg->b_ms)));
+	wr16(&out[18], cfg->c_hz10 != 0 ? (uint16_t)len_units(cfg->c_ms) : 0u);
+	wr16(&out[20], cfg->d_hz10 != 0 ? (uint16_t)len_units(cfg->d_ms) : 0u);
+	// The tones the page is sent with, when the record gives its own (version 4): 0, the decoder's pair
+	wr16(&out[22], cfg->ea_hz10);
+	wr16(&out[24], cfg->eb_hz10);
+}
+
+bool pager_resolve(pager_cfg_t *cfg)
+{
+	if (cfg->kind == PAGER_OFF || cfg->kind >= PAGER_KINDS) {
+		return false;
+	}
+	if (cfg->kind == PAGER_QCII && cfg->cap != PAGER_CAP_NONE) {
+		if (!pager_qcii_tones(cfg->cap, &cfg->a_hz10, &cfg->b_hz10)) {
+			return false;
+		}
+	}
+	pager_lengths(cfg);
+	if (cfg->a_hz10 == 0) {
+		cfg->a_ms = 0;
+	}
+	if (cfg->b_hz10 < PAGER_HZ10_MIN || cfg->b_hz10 > PAGER_HZ10_MAX) {
+		return false;
+	}
+	if (cfg->a_hz10 != 0 && (cfg->a_hz10 < PAGER_HZ10_MIN || cfg->a_hz10 > PAGER_HZ10_MAX)) {
+		return false;
+	}
+	if (cfg->c_hz10 != 0 && (cfg->c_hz10 < PAGER_HZ10_MIN || cfg->c_hz10 > PAGER_HZ10_MAX)) {
+		return false;
+	}
+	if (cfg->d_hz10 != 0 && (cfg->d_hz10 < PAGER_HZ10_MIN || cfg->d_hz10 > PAGER_HZ10_MAX)) {
+		return false;
+	}
+	if ((cfg->c_hz10 != 0 && cfg->a_hz10 == 0) || (cfg->d_hz10 != 0 && (cfg->c_hz10 == 0 || cfg->a_hz10 == 0))) {
+		return false;			// a page's tones are contiguous, A first
+	}
+	return true;
+}
+
+// --- The steps a page is sent with, and the alert's beeps (paging.md 3, 5) ---
+
+uint8_t pager_page_steps(const pager_cfg_t *cfg, uint16_t gap_ms, uint16_t delay_ms, beep_seg_t out[PAGER_STEPS_MAX])
+{
+	pager_cfg_t c = *cfg;
+	if (!pager_resolve(&c)) {
+		return 0;
+	}
+	// What a page sends is its first two tones, as the encode section of a Kenwood's page sends: tone A for the 1st tone
+	// duration, a gap if one is set, then tone B (the single tone, for a group call) (paging.md 3)
+	uint8_t m = 0;
+	// What goes out is the page's encode pair where the record gives one (a Kenwood's Encode tones), else the pair it
+	// listens for: a page that sends its own tones still opens on the ones it is decoded by
+	const uint16_t ea = c.ea_hz10 != 0 ? c.ea_hz10 : c.a_hz10;
+	const uint16_t eb = c.eb_hz10 != 0 ? c.eb_hz10 : c.b_hz10;
+	if (delay_ms != 0) {
+		out[m].hz = 0;			// the lead-in: the far pager's decoder has to open on silence
+		out[m].ms = delay_ms;
+		m++;
+	}
+	if (ea != 0 && c.a_ms != 0) {
+		out[m].hz = ea / 10u;
+		out[m].ms = c.a_ms;
+		m++;
+		if (gap_ms != 0) {
+			out[m].hz = 0;
+			out[m].ms = gap_ms;
+			m++;
+		}
+	}
+	out[m].hz = eb / 10u;
+	out[m].ms = c.b_ms;
+	m++;
+	return m;
+}
+
+// The sound the operator programmed (PAGER_ALERT_TONES tones, 0: the build's own), and the steps it plays as
+static beep_seg_t g_alert_snd[PAGER_ALERT_TONES];
+static uint8_t g_alert_n;
+
+bool pager_alert_rec_decode(const uint8_t *v, int len, beep_seg_t out[PAGER_ALERT_TONES], uint8_t *n)
+{
+	uint8_t b[PAGER_ALERT_REC_LEN];
+	if (len < 1) {
+		return false;
+	}
+	memset(b, 0, sizeof b);
+	memcpy(b, v, (unsigned)len < PAGER_ALERT_REC_LEN ? (unsigned)len : PAGER_ALERT_REC_LEN);
+	uint8_t count = b[0];
+	if (count < 1 || count > PAGER_ALERT_TONES) {
+		return false;
+	}
+	uint32_t total = 0;
+	for (uint8_t i = 0; i < count; i++) {
+		const uint8_t *f = &b[1u + 4u * i];
+		uint16_t hz = (uint16_t)(f[0] | f[1] << 8);
+		uint16_t ms = (uint16_t)(f[2] | f[3] << 8);
+		if (hz < PAGER_ALERT_HZ_MIN || hz > PAGER_ALERT_HZ_MAX || ms < PAGER_ALERT_MS_MIN || ms > PAGER_ALERT_MS_MAX) {
+			return false;
+		}
+		total += ms;
+		out[i].hz = hz;
+		out[i].ms = ms;
+	}
+	if (total > PAGER_ALERT_TOTAL_MS) {
+		return false;
+	}
+	*n = count;
+	return true;
+}
+
+void pager_alert_sound_set(const beep_seg_t *segs, uint8_t n)
+{
+	if (segs == NULL || n == 0 || n > PAGER_ALERT_TONES) {
+		g_alert_n = 0;
+		return;
+	}
+	memcpy(g_alert_snd, segs, (unsigned)n * sizeof g_alert_snd[0]);
+	g_alert_n = n;
+}
+
+uint8_t pager_alert_steps(beep_seg_t out[PAGER_ALERT_STEPS])
+{
+	if (g_alert_n != 0) {
+		memcpy(out, g_alert_snd, (unsigned)g_alert_n * sizeof out[0]);
+		return g_alert_n;
+	}
+	// The build's own: three beeps, the Minitor's beep alert, short and repeated while the screen flashes
+	static const beep_seg_t beeps[PAGER_ALERT_STEPS] = {
+		{ 1000, 180 }, { 0, 120 }, { 1000, 180 }, { 0, 120 }, { 1000, 180 }, { 0, 400 },
+	};
+	memcpy(out, beeps, sizeof beeps);
+	return PAGER_ALERT_STEPS;
+}
+
+// --- The decoder ---
+
+#define PAGER_SHARE_Q16		26214	// 30% of the window's energy in the tone bin: a page is a loud single tone
+#define PAGER_MIN_RMS		24	// a quieter window is noise, never a tone
+
+static int32_t tone_share(int64_t s1, int64_t s2, int32_t coef, uint32_t n, int64_t energy)
+{
+	if (energy <= 0 || n == 0) {
+		return 0;
+	}
+	// The scale of a 200 ms window's power is past what an integer product holds (a full scale tone is 1e14), so the
+	// share is taken in floating point: one division per window, off the per-sample path
+	double p = (double)(s1 * s1 + s2 * s2 - ((coef * s1 * s2) >> 15));
+	if (p <= 0.0) {
+		return 0;
+	}
+	double share = 2.0 * p / ((double)n * (double)energy);
+	if (share >= 1.0) {
+		return 65536;
+	}
+	return (int32_t)(share * 65536.0);
+}
+
+// cos(x) for any x, without libm (as drivers/rf/subaudio/subaudio_rx.c does for its own bins): the argument reduced
+// into [-pi, pi], then the Taylor series, which converges to well under a Hz of bin error at sixteen terms
+static double pager_cos(double x)
+{
+	const double two_pi = 6.283185307179586;
+	while (x > 3.141592653589793) {
+		x -= two_pi;
+	}
+	while (x < -3.141592653589793) {
+		x += two_pi;
+	}
+	double x2 = x * x, term = 1.0, sum = 1.0;
+	for (int i = 1; i < 16; i++) {
+		term *= -x2 / ((double)(2 * i - 1) * (double)(2 * i));
+		sum += term;
+	}
+	return sum;
+}
+
+static int32_t coef_q15(uint16_t hz10, uint32_t fs)
+{
+	double w = 6.283185307179586 * (double)hz10 / 10.0 / (double)fs;
+	double c = 2.0 * pager_cos(w) * 32768.0;
+	if (c > 32767.0 * 2.0) {
+		c = 32767.0 * 2.0;
+	}
+	if (c < -32767.0 * 2.0) {
+		c = -32767.0 * 2.0;
+	}
+	return (int32_t)(c < 0 ? c - 0.5 : c + 0.5);
+}
+
+void pager_rx_reset(pager_rx_t *r)
+{
+	r->state = PAGER_RX_IDLE;
+	r->idx = 0;
+	r->n = 0;
+	memset(r->s1, 0, sizeof r->s1);
+	memset(r->s2, 0, sizeof r->s2);
+	r->energy = 0;
+	r->ms = 0;
+	r->quiet_ms = 0;
+	r->at_ms = 0;
+}
+
+void pager_rx_start(pager_rx_t *r, const pager_cfg_t *cfg, uint32_t fs_hz)
+{
+	memset(r, 0, sizeof *r);
+	r->fs = fs_hz != 0 ? fs_hz : 8000u;
+	if (cfg == NULL) {
+		return;
+	}
+	pager_cfg_t c = *cfg;
+	if (!pager_resolve(&c)) {
+		return;
+	}
+	// The tones in the order they come, with the length each must run: tone A for its own, the rest for tone B's
+	uint16_t hz[PAGER_TONES_MAX], need[PAGER_TONES_MAX];
+	uint8_t n = 0;
+	if (c.a_hz10 != 0 && c.a_ms != 0) {
+		hz[n] = c.a_hz10;
+		need[n] = c.a_ms;
+		n++;
+	}
+	hz[n] = c.b_hz10;
+	need[n] = c.b_ms;
+	n++;
+	if (c.c_hz10 != 0) {
+		hz[n] = c.c_hz10;
+		need[n] = c.c_ms;
+		n++;
+	}
+	if (c.d_hz10 != 0) {
+		hz[n] = c.d_hz10;
+		need[n] = c.d_ms;
+		n++;
+	}
+	r->tones = n;
+	for (uint8_t i = 0; i < n; i++) {
+		r->hz10[i] = hz[i];
+		uint16_t half = (uint16_t)(need[i] / 2u);
+		r->need_ms[i] = half > PAGER_MIN_TONE_MS ? half : PAGER_MIN_TONE_MS;
+		r->coef[i] = coef_q15(hz[i], r->fs);
+	}
+	// 200 ms: the bin is 5 Hz wide, which keeps the plan's closest tones (group 3, 8 Hz apart) apart. A page's
+	// tones last a second or more, so the coarser steps still measure them
+	r->win = (uint16_t)(r->fs / 5u);
+	if (r->win == 0) {
+		r->win = 1;
+	}
+	pager_rx_reset(r);
+}
+
+bool pager_rx_armed(const pager_rx_t *r)
+{
+	return r->tones != 0 && r->win != 0;
+}
+
+static void window_reset(pager_rx_t *r)
+{
+	r->n = 0;
+	memset(r->s1, 0, sizeof r->s1);
+	memset(r->s2, 0, sizeof r->s2);
+	r->energy = 0;
+}
+
+static void window_decide(pager_rx_t *r)
+{
+	uint32_t n = r->n;
+	if (n == 0) {
+		return;
+	}
+	uint32_t ms = (uint32_t)((uint64_t)n * 1000u / r->fs);
+	int64_t floor_e = (int64_t)n * PAGER_MIN_RMS * PAGER_MIN_RMS;
+	bool hit[PAGER_TONES_MAX] = { false };
+	bool any = false;
+	if (r->energy > floor_e) {
+		for (uint8_t i = 0; i < r->tones && i < PAGER_TONES_MAX; i++) {
+			if (tone_share(r->s1[i], r->s2[i], r->coef[i], n, r->energy) >= PAGER_SHARE_Q16) {
+				hit[i] = true;
+				any = true;
+			}
+		}
+	}
+	if (any) {
+		r->quiet_ms = 0;
+	} else {
+		r->quiet_ms = (uint16_t)(r->quiet_ms + ms);
+		if (r->quiet_ms > PAGER_RESET_MS) {
+			r->state = PAGER_RX_IDLE;	// a tone that stops for this long restarts the sequence
+			r->idx = 0;
+			r->ms = 0;
+		}
+	}
+	switch (r->state) {
+	case PAGER_RX_IDLE:
+		if (hit[0]) {
+			r->idx = 0;
+			r->ms = ms;
+			r->state = r->tones > 1 ? PAGER_RX_A : PAGER_RX_B;
+		}
+		break;
+	case PAGER_RX_A:
+	case PAGER_RX_B:
+		if (hit[r->idx]) {
+			r->ms += ms;
+		}
+		// The tone being run is long enough: the next one, or (on the last) the page heard. The next tone's window is
+		// the one that names it, so the sequence is the order the tones come in, not the length of the first alone
+		if (r->ms >= r->need_ms[r->idx]) {
+			if (r->idx + 1u < r->tones) {
+				if (hit[r->idx + 1u]) {
+					r->idx++;
+					r->ms = ms;
+					r->state = r->idx + 1u < r->tones ? PAGER_RX_A : PAGER_RX_B;
+				}
+			} else if (hit[r->idx]) {
+				r->state = PAGER_RX_HEARD;
+				r->at_ms = (uint32_t)((uint64_t)r->samples * 1000u / r->fs);
+			}
+		}
+		break;
+	default:
+		break;
+	}
+}
+
+void pager_rx_feed(pager_rx_t *r, const int16_t *pcm, int n)
+{
+	if (!pager_rx_armed(r) || pcm == NULL) {
+		return;
+	}
+	if (r->state == PAGER_RX_HEARD) {
+		r->samples += (uint32_t)n;	// held until pager_rx_take: only the time goes on
+		return;
+	}
+	for (int i = 0; i < n; i++) {
+		int64_t x = pcm[i];
+		if (r->state != PAGER_RX_HEARD) {
+			for (uint8_t k = 0; k < r->tones && k < PAGER_TONES_MAX; k++) {
+				int64_t s = x + ((r->coef[k] * r->s1[k]) >> 15) - r->s2[k];
+				r->s2[k] = r->s1[k];
+				r->s1[k] = s;
+			}
+			r->energy += x * x;
+		}
+		r->samples++;
+		if (++r->n >= r->win) {
+			window_decide(r);
+			window_reset(r);
+		}
+	}
+}
+
+bool pager_rx_take(pager_rx_t *r)
+{
+	if (r->state != PAGER_RX_HEARD) {
+		return false;
+	}
+	pager_rx_reset(r);
+	return true;
+}
+
+pager_rx_state_t pager_rx_state(const pager_rx_t *r)
+{
+	return (pager_rx_state_t)r->state;
+}
+
+// --- The radio's one pager ---
+
+static pager_rx_t g_rx;
+static pager_cfg_t g_cfg;
+static bool g_armed;
+static bool g_alert;
+static bool g_have_page;
+static uint32_t g_page_at;
+static uint32_t g_alert_from;
+static uint32_t g_heard, g_alerts, g_blocks, g_dropped;
+
+void pager_use(const pager_cfg_t *cfg, uint32_t fs_hz)
+{
+	pager_alert_dismiss();
+	memset(&g_cfg, 0, sizeof g_cfg);
+	g_armed = false;
+	g_have_page = false;
+	if (cfg == NULL) {
+		pager_rx_start(&g_rx, NULL, fs_hz);
+		return;
+	}
+	g_cfg = *cfg;
+	pager_rx_start(&g_rx, &g_cfg, fs_hz);
+	g_armed = pager_rx_armed(&g_rx);
+	if (!pager_resolve(&g_cfg)) {
+		g_armed = false;
+	}
+}
+
+bool pager_on(void)
+{
+	return g_armed;
+}
+
+bool pager_audio(const int16_t *pcm, int n)
+{
+	if (!g_armed) {
+		return false;
+	}
+	g_blocks++;
+	pager_rx_state_t was = pager_rx_state(&g_rx);
+	pager_rx_feed(&g_rx, pcm, n);
+	return was != PAGER_RX_HEARD && pager_rx_state(&g_rx) == PAGER_RX_HEARD;
+}
+
+bool pager_poll(uint32_t now_ms)
+{
+	bool changed = false;
+	if (g_armed && pager_rx_take(&g_rx)) {
+		g_heard++;
+		g_have_page = true;
+		g_page_at = now_ms;
+		if (!g_alert) {
+			g_alert = true;
+			g_alert_from = now_ms != 0 ? now_ms : 1;
+			g_alerts++;
+		} else {
+			g_dropped++;		// a page heard while the alert is already up: the screen is already flashing
+		}
+		changed = true;
+	}
+	if (g_alert && (uint32_t)(now_ms - g_alert_from) >= PAGER_ALERT_MS) {
+		g_alert = false;
+		changed = true;
+	}
+	return changed;
+}
+
+bool pager_alert_active(void)
+{
+	return g_alert;
+}
+
+uint32_t pager_alert_left_ms(uint32_t now_ms)
+{
+	if (!g_alert) {
+		return 0;
+	}
+	uint32_t run = now_ms - g_alert_from;
+	return run >= PAGER_ALERT_MS ? 0 : PAGER_ALERT_MS - run;
+}
+
+void pager_alert_dismiss(void)
+{
+	g_alert = false;
+}
+
+bool pager_last_page(pager_cfg_t *cfg, uint32_t *now_ms)
+{
+	if (!g_have_page) {
+		return false;
+	}
+	if (cfg != NULL) {
+		*cfg = g_cfg;
+	}
+	if (now_ms != NULL) {
+		*now_ms = g_page_at;
+	}
+	return true;
+}
+
+void pager_stats(uint32_t *heard, uint32_t *alerts, uint32_t *blocks, uint32_t *dropped)
+{
+	if (heard != NULL) {
+		*heard = g_heard;
+	}
+	if (alerts != NULL) {
+		*alerts = g_alerts;
+	}
+	if (blocks != NULL) {
+		*blocks = g_blocks;
+	}
+	if (dropped != NULL) {
+		*dropped = g_dropped;
+	}
+}
+
+#endif

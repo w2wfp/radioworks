@@ -459,6 +459,16 @@ typedef struct {
 	uint32_t air_dst_id, air_talk_id;
 	char air_dst_name[CODEPLUG_NAME_LEN + 1];
 	char air_talk_name[CODEPLUG_NAME_LEN + 1];
+#if CONFIG_MDC
+	// W2WFP MDC-1200 (mdc1200.md 6): the ID the last burst heard on this FM channel carried, the contact that names it,
+	// and when it came. Shown as the caller while it is fresh
+	uint16_t mdc_src;
+	char mdc_name[CODEPLUG_NAME_LEN + 1];
+	uint32_t mdc_ms;
+	// ... and the ID a burst from this channel carries (the radio's one): what the transmit screen shows in place of
+	// the DMR ID, which an FM channel does not send. 0: no burst goes out
+	uint16_t mdc_own;
+#endif
 	// ... W2WFP (w2wfp.md 32): in a trunked talk group scan, the name of the scan's channel on air_dst_id's group when
 	// it isn't the channel the scan runs on ("" otherwise): the title while that group is heard
 	char air_dst_chan[CODEPLUG_NAME_LEN + 1];
@@ -745,6 +755,11 @@ void radio_req_vibrate(uint8_t pattern);
 void radio_req_tone_burst(bool on, uint32_t max_ms);
 // Side-key edges: send for at least RADIO_BURST_MIN_MS, then until released.
 void radio_req_tone_burst_key(bool down);
+// W2WFP: send a page on the current channel (docs/spec/paging.md 6): the tones go out through the FM modulator, one
+// after the other, keying the transmitter if PTT is not held. Refused (an error beep, nothing keyed) on a receive only
+// channel, while TX is inhibited, on a digital channel and on a board with no FM tone path. A tone with Hz or ms 0 ends
+// the page there, so {A, B} is two tones and {0, 0} is nothing
+void radio_req_page(uint16_t a_hz, uint16_t a_ms, uint16_t b_hz, uint16_t b_ms);
 // A DTMF key down / up (CONFIG_DTMF; radio-features.md 3.7): digit '0'-'9', '*', '#', 'A'-'D'. Ignored unless the
 // view's dtmf_ready; the tone lasts at least RADIO_DTMF_MIN_MS. The input task sends the keypad's edges (any task)
 void radio_req_dtmf(char digit, bool down);

@@ -370,6 +370,7 @@ range without letting them corrupt the live settings. It can ignore the range, o
 | 0x8000 | 0x10 | Reserved ("extended zone basic"), not read by the firmware |
 | 0x8010 | 0x20 | Zone in-use bitmap: bit j of byte i means zone slot (i x 8 + j) is in use. 68 slots are used |
 | 0x8030 | 68 x 0xB0 | Zone records (7.3.4), 80 channels each, to 0xAEF0. Open-firmware 16-channel layout: 68 x 0x30 |
+| 0xAF00 | 68 x 0x30 | W2WFP build: a zone's channels past its record, 20 a slot (7.3.4). 40 bytes used, then spare, to 0xBBC0. Another tool doesn't read them |
 | 0xE000 | 0x1000 | RadioFoundry's codeplug settings area ([codeplug-settings.md](codeplug-settings.md)): keyed settings this layout has no field for. Outside the regions qdmr transfers |
 
 Zone layout detection: the firmware reads the 16 bytes at 0x8060 and looks at the last one (0x806F). In the 16-channel
@@ -442,7 +443,7 @@ assuming 500 ms steps (`codeplug.c` `GEN_HANG_UNIT_MS`, `dmr-voice.md` 7); that 
 | 0x2D | 1 | APRS configuration index, 1-based, 0 = none |
 | 0x2E | 2 | TX contact index, LE, 1-based, 0 = none |
 | 0x30 | 1 | flag1: bits 0-1 talker alias TX on TS1, bits 2-3 on TS2 (0 off, 1 APRS, 2 text, 3 both). RadioFoundry reads APRS as "our position in this channel's calls" (GPS Info, `dmr-voice.md` 3.1), in builds without APRS too |
-| 0x31 | 1 | flag2: bit 6 = timeslot 2 (clear = TS1) |
+| 0x31 | 1 | flag2: bit 6 = timeslot 2 (clear = TS1); bit 0 Group ID scan (ours: the channel hears every group, as digital monitor, [w2wfp.md](w2wfp.md) 9); bits 1-5 unused |
 | 0x32 | 1 | flag3: bits 6-7 = 0b11 STE, bit 5 non-STE.  |
 | 0x33 | 1 | flag4: bit 7 power (vendor; superseded by 0x19), bit 6 VOX, bit 5 zone scan skip, bit 4 all-channel scan skip, bit 3 talkaround (unused), bit 2 RX only, bit 1 bandwidth 25 kHz (clear = 12.5 kHz), bit 0 squelch (vendor) |
 | 0x34 | 2 | VFO offset frequency (vendor; qdmr uses it as the VFO TX offset) |
@@ -495,6 +496,12 @@ in use. The flash image from 0x7B000 to 0x7B1AF is unused by the firmware; keep 
 
 The firmware counts zones by walking the in-use bitmap. Slots need not be packed. The radio adds a virtual "All
 Channels" zone after the real ones.
+
+A zone of the W2WFP build holds 100 channels (36 in the older 16-channel layout). The record stays as above, so another
+tool still reads the zone and its first 80 channels; a record with no 0 in it is full, and the zone's channels past it
+are the 20 of its extension at EEPROM 0xAF00 + 0x30 x slot, the same channel-number format (the first 0 ends it, 40
+bytes used). The CPS and the firmware write the extension together with the record, zeros included when a zone has 80
+channels or fewer, and only this build reads it back.
 
 #### 7.3.5 Contact (flash image 0x87620 + 24 x (n-1), n = 1..1024)
 

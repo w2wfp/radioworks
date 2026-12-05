@@ -48,6 +48,11 @@ typedef struct {
 	uint16_t nxdn_fm_amp;	// its PCM of an outer symbol (0: the default)
 	uint8_t scan_resume_s;	// a scan PTT paused resumes after this long without TX or RX (0: never; 0xFF absent)
 	uint8_t talk_confirm;	// NXDN talk confirmation: 0 off, else on (2, once "screen and tone", is on; 0xFF absent)
+	uint16_t mdc_id;		// MDC-1200 unit ID the radio sends, 0 = none (docs/spec/mdc1200.md 3)
+	uint8_t mdc_sidetone;	// MDC-1200 sidetone: a short beep after the release burst, 0 off (absent; mdc1200.md 2)
+	uint16_t pager_gap_ms;	// paging.md 3: the silence between a page's tones, ms
+	uint16_t pager_delay_ms;	// the silence before a page's first tone, ms
+	uint8_t pager_sidetone;	// the page through the speaker as it goes out, 0 off (absent)
 } radio_w2_t;
 
 static const codeplug_key_row_t radio_w2_rows[] = {
@@ -56,6 +61,11 @@ static const codeplug_key_row_t radio_w2_rows[] = {
 	CODEPLUG_KEY_ROW(CODEPLUG_KEY_W2_NXDN_FM_AMP, CODEPLUG_T_UINT, 2, radio_w2_t, nxdn_fm_amp, 0, 8000),
 	CODEPLUG_KEY_ROW(CODEPLUG_KEY_W2_SCAN_RESUME, CODEPLUG_T_UINT, 1, radio_w2_t, scan_resume_s, 0, 60),
 	CODEPLUG_KEY_ROW(CODEPLUG_KEY_W2_TALK_CONFIRM, CODEPLUG_T_ENUM, CONFIG_NXDN, radio_w2_t, talk_confirm, 0, 2),
+	CODEPLUG_KEY_ROW(CODEPLUG_KEY_W2_MDC_ID, CODEPLUG_T_UINT, CONFIG_FM, radio_w2_t, mdc_id, 0, 65535),
+	CODEPLUG_KEY_ROW(CODEPLUG_KEY_W2_MDC_SIDETONE, CODEPLUG_T_ENUM, CONFIG_BEEP && CONFIG_FM, radio_w2_t, mdc_sidetone, 0, 1),
+	CODEPLUG_KEY_ROW(CODEPLUG_KEY_W2_PAGER_GAP, CODEPLUG_T_UINT, CONFIG_PAGER, radio_w2_t, pager_gap_ms, 0, 2000),
+	CODEPLUG_KEY_ROW(CODEPLUG_KEY_W2_PAGER_DELAY, CODEPLUG_T_UINT, CONFIG_PAGER, radio_w2_t, pager_delay_ms, 0, 2000),
+	CODEPLUG_KEY_ROW(CODEPLUG_KEY_W2_PAGER_SIDETONE, CODEPLUG_T_ENUM, CONFIG_BEEP && CONFIG_PAGER, radio_w2_t, pager_sidetone, 0, 1),
 };
 #define RADIO_W2_ROWS_N	((uint8_t)(sizeof(radio_w2_rows) / sizeof(radio_w2_rows[0])))
 #define RADIO_TONES_MASK	((uint8_t)((1u << RADIO_TONE_ROWS_N) - 1u))	// the bits of tones_off

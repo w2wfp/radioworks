@@ -225,7 +225,8 @@ test("import: every table and setting qdmr's file holds", () => {
 
 	// qdmr has no ARS server or IP gateway: the settings area's keys stay absent
 	assert.deepEqual(m.general, { radioName: "Q0TST", dmrId: 9990567, groupHang: 6, privateHang: 10, bootLine1: "Test Radio", bootLine2: "Q0TST",
-		arsServer: null, ipGateway: null, callEndTone: null, totWarnTone: null, batteryTone: null, txDenyTone: null, pttDelay: null, updownHome: null, autoLock: null, homeLayout: null, splash: null, tgShow: null, pttLocked: null, nightColor: null, nightLevel: null, scanResume: null, scanShow: null, talkConfirm: null, displayStyle: null, displayMode: null, utcOffset: null, styleExtras: null, micSens: null, micGain: null, rxSens: null, eqRx: null, eqTx: null, nxdnAlias: null, nxdnFm: null, nxdnFmAmp: null,
+		arsServer: null, ipGateway: null, callEndTone: null, totWarnTone: null, batteryTone: null, txDenyTone: null, pttDelay: null, updownHome: null, autoLock: null, homeLayout: null, splash: null, tgShow: null, pttLocked: null, nightColor: null, nightLevel: null, scanResume: null, scanShow: null, talkConfirm: null, displayStyle: null, displayMode: null, utcOffset: null, styleExtras: null, micSens: null, micGain: null, rxSens: null, eqRx: null, eqTx: null, nxdnAlias: null, nxdnFm: null, nxdnFmAmp: null, mdcId: null, mdcSidetone: null, pagerGap: null, pagerDelay: null, pagerSidetone: null, micGainFm: null, micGainDmr: null,
+		micGainNxdn: null, micGainP25: null,
 		keys: Array.from({ length: 9 }, () => ({ press: 0, hold: 0 })),
 		sigBegin: null, sigEnd: null, sigIdle: null });
 	assert.deepEqual(m.contacts.map((c) => [c.number, c.name, c.id, c.type, c.timeslot]),

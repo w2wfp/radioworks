@@ -2359,6 +2359,54 @@ static void test_emergency_tx(void)
 	CHECK(sim.last_access == DMR_ACCESS_IMPOLITE);
 }
 
+// An all call (docs/spec/dmr-voice.md 2): a group call to the all call ID carries the broadcast service option in the
+// voice LC headers, the embedded LC and the terminator (TS 102 361-2 5.3.2.1), while a call to a talkgroup doesn't
+static void test_all_call_tx(void)
+{
+	dmr_call_config_t c = base_cfg();
+	c.talk_target.id = DMR_ID_ALL_CALL;
+	setup(&c);
+	dmr_call_ptt(true);
+	run_ms(500);
+	dmr_call_ptt(false);
+	run_ms(600);
+	int headers = 0, terminators = 0;
+	for (unsigned i = 0; i < sim.air_count; i++) {
+		if (sim.air[i].kind == DMR_BURST_VOICE_LC_HEADER) {
+			headers++;
+			CHECK(sim.air[i].payload[0] == DMR_FLCO_GROUP_VOICE && sim.air[i].payload[2] == DMR_SVC_BROADCAST);
+		} else if (sim.air[i].kind == DMR_BURST_TERMINATOR_LC) {
+			terminators++;
+			CHECK(sim.air[i].payload[2] == DMR_SVC_BROADCAST);
+		}
+	}
+	CHECK(headers == DMR_CALL_TX_HEADERS && terminators == 1);
+	CHECK(sim.emb_lc_set && sim.emb_lc[2] == DMR_SVC_BROADCAST);
+	// The option adds to the configured ones (privacy, emergency), never replaces them
+	c.tx_svc = DMR_SVC_EMERGENCY;
+	setup(&c);
+	dmr_call_ptt(true);
+	run_ms(500);
+	dmr_call_ptt(false);
+	run_ms(600);
+	CHECK(sim.air[0].payload[2] == (DMR_SVC_EMERGENCY | DMR_SVC_BROADCAST));
+
+	// A group call to a talkgroup is not an all call
+	dmr_call_config_t g = base_cfg();
+	setup(&g);
+	dmr_call_ptt(true);
+	run_ms(500);
+	dmr_call_ptt(false);
+	run_ms(600);
+	headers = 0;
+	for (unsigned i = 0; i < sim.air_count; i++)
+		if (sim.air[i].kind == DMR_BURST_VOICE_LC_HEADER) {
+			headers++;
+			CHECK(sim.air[i].payload[2] == 0);
+		}
+	CHECK(headers == DMR_CALL_TX_HEADERS && sim.emb_lc[2] == 0);
+}
+
 static void test_impolite_over_call(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -3482,6 +3530,7 @@ int main(void)
 	test_alias_and_privacy();
 	test_privacy_hook();
 	test_emergency_tx();
+	test_all_call_tx();
 	test_impolite_over_call();
 	test_modem_color_code();
 	test_reconfigure();

@@ -11,10 +11,11 @@ import { h, t, ROOT, HOME, button, notice, download, progressBar, num as fmtNum,
 import { equal } from "../flasher/bytes.js";
 import { SerialStream, serialSupported, serialApi, RFOUNDRY_USB, CABLES, browserErrorKey, noDeviceChosen, knownRadioPort } from "../flasher/link.js";
 import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js";
-import { decode, encode, empty, remove, validate, newChannel, newContact, numberAll, assignNumbers, followListen } from "../codeplug/model.js";
+import { decode, encode, empty, remove, validate, newChannel, newContact, numberAll, assignNumbers, followListen, duplicateChannels } from "../codeplug/model.js";
 import { LIMITS, decodeGeneral, decodeKeys, KEY_FNS, KEY_FN_RETIRED, KEY_FN_PRESS_ONLY, KEY_FN_HOLD_ONLY } from "../codeplug/records.js";
 import { personalityTab, zoneChannelTab } from "./kpg.js";
 import { scanTab } from "./scan.js";
+import { pagingTab } from "./paging.js";
 import { talkgroupsTab } from "./talkgroups.js";
 import { isTalkgroup } from "../codeplug/contactfolders.js";
 import { CpsSerial, TransportError, estimate, keepIdentity, IDENTITY, iddbRanges } from "../codeplug/transport.js";
@@ -26,7 +27,7 @@ import { convertIddb, iddbEnd } from "../codeplug/sources/output.js";
 import { FakeCpsRadio } from "../codeplug/fakecps.js";
 import { Grid } from "./grid.js";
 import { History } from "./undo.js";
-import { bulkColumns, columns, channelForm, formDialog, membersDialog, refLabel, parseAreaKey } from "./views.js";
+import { bulkColumns, columns, channelForm, formDialog, membersDialog, refLabel, parseAreaKey, mdcArea, mdcAreaText, mdcView } from "./views.js";
 import { systemsTab, systemsShown, modeSettingsPart } from "./modesview.js";
 import { syncModes, countSecrets, withoutSecrets } from "../codeplug/channelmodes.js";
 import { openFile, saveBytes, tftpBytes, datedName, FileError, imageFrom, saveDraft, loadDraft, clearDraft } from "./files.js";
@@ -41,7 +42,9 @@ const EQ_STYLES = ["flat", "clear", "bright", "bass", "warm", "lowcut"];
 // W2WFP: no Channels tab; channels are edited in their systems (System/Channel)
 // W2WFP (w2wfp.md 37): Talkgroups and Contacts are the contact table as folders; the table itself is an advanced tab
 // W2WFP (w2wfp.md 17.2): the DMR ID Database is part of the Contacts tab, not a tab of its own
-const TABS = ["radio", "w2pers", "w2zone", "w2scan", "zones", "talkgroups", "w2contacts", "contacts", "rxLists", "dtmfContacts", "aprs", "systems", "problems"];
+// W2WFP paging (paging.js, docs/spec/paging.md): the Paging tab builds the pagers a channel is given, and the radio's
+// Pager menu sends a page from one. The FM audio route that hears a page is built (paging.md 2.2)
+const TABS = ["radio", "w2pers", "w2zone", "w2scan", "w2pager", "zones", "talkgroups", "w2contacts", "contacts", "rxLists", "dtmfContacts", "aprs", "systems", "problems"];
 const TABLE_MAX = { channels: LIMITS.channels, zones: LIMITS.zones, contacts: LIMITS.contacts, rxLists: LIMITS.rxLists, dtmfContacts: LIMITS.dtmfContacts, aprs: LIMITS.aprs };
 
 const S = {
@@ -208,6 +211,7 @@ function renderView(p) {
 	if (tab === "w2pers") return view.replaceChildren(personalityTab(kpgCtx()));	// W2WFP: KPG-style screens
 	if (tab === "w2zone") return view.replaceChildren(zoneChannelTab(kpgCtx()));
 	if (tab === "w2scan") return view.replaceChildren(scanTab(kpgCtx()));	// W2WFP: scan lists
+	if (tab === "w2pager") return view.replaceChildren(pagingTab(kpgCtx()));	// W2WFP: pagers (paging.md 3)
 	if (tab === "talkgroups" || tab === "w2contacts" || tab === "iddb") {	// W2WFP (w2wfp.md 37, 17.2)
 		const unit = tab !== "talkgroups";
 		const tools = h("div", { class: "w2-btns" }, button(t("editor.w2c.import_tg"), () => openRrImport(api()), { quiet: true }));
@@ -430,8 +434,8 @@ const KEY_ROLE_NAMES = {
 
 function radioTab() {
 	const g = S.model.general;
-	const field = (key, label, max, help, parse) => {
-		const input = h("input", { type: "text", value: g[key] ?? "", maxlength: max, id: "g-" + key, spellcheck: "false" });
+	const field = (key, label, max, help, parse, show) => {
+		const input = h("input", { type: "text", value: show ? show(g[key]) : (g[key] ?? ""), maxlength: max, id: "g-" + key, spellcheck: "false" });
 		const err = h("span", { class: "small ed-err" });
 		input.addEventListener("change", () => {
 			const res = parse(input.value);
@@ -722,6 +726,12 @@ function radioTab() {
 				h("div", { class: "form-row" }, h("label", { for: "g-micGain" }, t("editor.w2.mic_gain")),
 					enumSel("micGain", Array.from({ length: 11 }, (_, i) => [i, i === 5 ? "5 (" + t("editor.w2.mic_gain_unity") + ")" : String(i)])),
 					h("span", { class: "small muted" }, t("editor.w2.mic_gain_help"))),
+				// W2WFP (w2wfp.md 36.4): the microphone gain a mode of its own, for a system that hears one mode too quietly
+				// (a P25 system, say). Not set: the mode sends the Mic gain above
+				...["Fm", "Dmr", "Nxdn", "P25"].map((m) => h("div", { class: "form-row" },
+					h("label", { for: "g-micGain" + m }, t("editor.w2.mic_gain_" + m.toLowerCase())),
+					enumSel("micGain" + m, Array.from({ length: 11 }, (_, i) => [i, String(i)])),
+					h("span", { class: "small muted" }, t("editor.w2.mic_gain_mode_help")))),
 				h("div", { class: "form-row" }, h("label", { for: "g-eqTx" }, t("editor.w2.eq_tx")),
 					enumSel("eqTx", EQ_STYLES.map((k, i) => [i, t("editor.w2.eq_" + k)])),
 					h("span", { class: "small muted" }, t("editor.w2.eq_tx_help"))),
@@ -748,6 +758,10 @@ function radioTab() {
 			onOff("batteryTone", t("editor.general.battery_tone")),
 			onOff("txDenyTone", t("editor.general.tx_deny_tone")),
 			field("pttDelay", t("editor.w2.ptt_delay"), 4, t("editor.w2.ptt_delay_help"), areaKey("pttDelay")),
+			// W2WFP (mdc1200.md 2): the four hexadecimal digits a Motorola's or a Kenwood's CPS lists, or the decimal number
+			// (the MDC-1200 page's tick box switches it); shown as typed, not as the decimal a settings key would
+			field("mdcId", t(mdcView.decimal ? "editor.w2.mdc_id_dec" : "editor.w2.mdc_id"), mdcView.decimal ? 5 : 4,
+				t(mdcView.decimal ? "editor.w2.mdc_id_help_dec" : "editor.w2.mdc_id_help"), mdcArea(t), mdcAreaText),
 			...modeSettingsPart(api(), features())),
 		h("h3", {}, t("editor.sig.title")),
 		h("p", { class: "small muted" }, t("editor.sig.help")),
@@ -818,19 +832,54 @@ function sigPlay(rec, btn, t) {
 
 // --- Problems tab ---
 
+// The tabs a problem's table is shown on, where the table's name isn't its tab's key (W2WFP: the radio's own settings
+// are the Radio tab, and a scan list's problems belong on the Scan tab, whose key is w2scan)
+const TABLE_TABS = { general: "radio", scanLists: "w2scan" };
+
 function problemsTab(p) {
-	if (!p.length) return notice(t("editor.problems.none"), "ok");
+	const tabOf = (table) => TABLE_TABS[table] ?? table;
+	// W2WFP (w2wfp.md 45): truly duplicate channels, gone in one press. On a codeplug with dozens of them the list below
+	// is unreadable until they are: the copies carry the same warnings as the original, one line each
+	const dups = duplicateChannels(S.model);
+	const tool = dups.length ? [h("div", { class: "ed-actions" },
+		button(t("editor.dedup.remove", { n: dups.length }), () => dedupChannels(dups), { danger: true }))] : [];
+	if (!p.length) return h("div", {}, ...tool, notice(t("editor.problems.none"), "ok"));
 	const rows = p.map((x) => {
-		const what = x.item ? (x.item.number ? `${t(`editor.tab.${x.table}`)} ${x.item.number} · ${x.item.name}` : `${t(`editor.tab.${x.table}`)} · ${x.item.name}`) : t(`editor.tab.${x.table === "general" ? "radio" : x.table}`);
+		const what = x.item ? (x.item.number ? `${t(`editor.tab.${tabOf(x.table)}`)} ${x.item.number} · ${x.item.name}` : `${t(`editor.tab.${tabOf(x.table)}`)} · ${x.item.name}`) : t(`editor.tab.${tabOf(x.table)}`);
 		const go = x.item ? button(t("editor.problems.show"), () => {
 			if (x.table === "channels") return openRecord("channels", x.item);	// W2WFP: no Channels tab
-			show(x.table);
+			show(tabOf(x.table));
 			S.grid?.g.focusRow(x.item);
-		}, { quiet: true }) : button(t("editor.problems.show"), () => show(x.table === "general" ? "radio" : x.table), { quiet: true });
+		}, { quiet: true }) : button(t("editor.problems.show"), () => show(tabOf(x.table)), { quiet: true });
+		// W2WFP: a channel this table names as another's duplicate can be deleted from here, its name freed again
+		const dupDel = x.table === "channels" && x.code === "duplicate" && S.model.channels.includes(x.item)
+			? button(t("editor.problems.remove"), () => dropDuplicate(x.item), { quiet: true, danger: true }) : null;
 		return h("tr", {}, h("td", {}, h("span", { class: `badge ${x.level === "error" ? "badge-bad" : "badge-testing"}` }, t(`editor.level.${x.level}`))),
-			h("td", {}, what), h("td", {}, t(`editor.problem.${x.code}`, { ...x.params, field: x.field ? t(`editor.field.${x.field}`) : "" })), h("td", {}, go));
+			h("td", {}, what), h("td", {}, t(`editor.problem.${x.code}`, { ...x.params, field: x.field ? t(`editor.field.${x.field}`) : "" })), h("td", {}, go, dupDel));
 	});
-	return h("div", { class: "table-wrap" }, h("table", { class: "data" }, h("tbody", {}, ...rows)));
+	return h("div", {}, ...tool, h("div", { class: "table-wrap" }, h("table", { class: "data" }, h("tbody", {}, ...rows))));
+}
+
+// W2WFP: one channel the Problems tab names as another's duplicate (the two share a name), deleted from there: what
+// held it loses it (model.js remove) and its name is free again
+function dropDuplicate(c) {
+	confirmDialog(t("editor.problems.remove_confirm", { name: c.name }), t("editor.problems.remove"), () => {
+		change(t("editor.undo.delete"), () => remove(S.model, "channels", [c]));
+		say(t("editor.problems.removed", { name: c.name }), "ok");
+	});
+}
+
+// The copies duplicateChannels found, removed after a word about what goes: a zone or scan list that held both keeps
+// the one that stays (model.js remove), and the channels are renumbered from 1 over the gaps
+function dedupChannels(dups) {
+	if (!dups.length) return;
+	confirmDialog(t("editor.dedup.confirm", { n: dups.length }), t("editor.dedup.remove", { n: dups.length }), () => {
+		change(t("editor.undo.dedup"), () => {
+			remove(S.model, "channels", dups);
+			assignNumbers(S.model.channels, LIMITS.channels);
+		});
+		say(t("editor.dedup.done", { n: dups.length }), "ok");
+	});
 }
 
 // --- Files ---

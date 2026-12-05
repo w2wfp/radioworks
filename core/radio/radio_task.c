@@ -771,6 +771,12 @@ bool radio_dtmf_ready(void)
 // the radio core drops it
 void radio_req_dtmf(char digit, bool down) { post(RREQ_DTMF, (uint8_t)digit | (down ? 0x100 : 0), pdMS_TO_TICKS(50)); }
 
+// W2WFP: a page (docs/spec/paging.md 6), its two tones packed into the request's two arguments
+void radio_req_page(uint16_t a_hz, uint16_t a_ms, uint16_t b_hz, uint16_t b_ms)
+{
+	post_pair(RREQ_PAGE, (int32_t)((uint32_t)a_hz << 16 | a_ms), (int32_t)((uint32_t)b_hz << 16 | b_ms), pdMS_TO_TICKS(50));
+}
+
 void radio_req_dual(const radio_dual_ref_t ref[2], uint8_t sel)
 {
 	if (ref == NULL) {

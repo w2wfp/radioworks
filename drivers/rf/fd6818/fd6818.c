@@ -372,6 +372,9 @@ void fd6818_set_am(fd6818_t *dev, bool am)
 			if (!fm_value(dev->variant, FD6818_REG_AM_4A, &dev->r4a)) {
 				dev->r4a = fd6818_read(dev, FD6818_REG_AM_4A);
 			}
+			if (!fm_value(dev->variant, FD6818_REG_VOLUME, &dev->r48)) {
+				dev->r48 = fd6818_read(dev, FD6818_REG_VOLUME);
+			}
 			// The squelch's level 1 at the chip's own noise threshold, as this board sets it
 			uint16_t r4f;
 			if (!fm_value(dev->variant, FD6818_REG_SQ_NOISE, &r4f)) {
@@ -382,11 +385,13 @@ void fd6818_set_am(fd6818_t *dev, bool am)
 		fd6818_write(dev, FD6818_REG_AF, FD6818_AF_AM);
 		fd6818_write(dev, FD6818_REG_GAIN, FD6818_GAIN_AM_FULL);
 		fd6818_write(dev, FD6818_REG_AM_4A, FD6818_AM_4A);
+		fd6818_write(dev, FD6818_REG_VOLUME, FD6818_AF_GAIN_AM);
 		fd6818_agc_reset(&dev->agc);
 	} else if (dev->am) {
 		fd6818_write(dev, FD6818_REG_GAIN, dev->r13);
 		fd6818_write(dev, FD6818_REG_AF, FD6818_AF_FM);
 		fd6818_write(dev, FD6818_REG_AM_4A, dev->r4a);
+		fd6818_write(dev, FD6818_REG_VOLUME, dev->r48);
 	}
 	dev->am = am;
 }

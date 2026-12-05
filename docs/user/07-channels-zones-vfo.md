@@ -423,7 +423,7 @@ no mode to pick and no menu: the frequency decides.
 | Tune to | You hear |
 |---|---|
 | 108 to 137 MHz | Air band, in AM. Home shows "Air Band AM" and the squelch level, and "AM" in place of "FM" |
-| The broadcast band (65 to 108 MHz on most receivers) | FM broadcast, on the radio's broadcast receiver. Home shows "Broadcast FM" |
+| The broadcast band (65 to 108 MHz on most receivers) | FM broadcast, on the radio's broadcast receiver. Home shows "Broadcast FM". On a radio whose broadcast receiver doesn't answer, the band plays on the main receiver instead: no "Broadcast FM" chip, and the station is heard (and the meter moves) as on any FM channel |
 
 Tune there in the VFO (type **1** **1** **8** **1**, or **0** **8** **8** **1**, and press **OK**). A DMR VFO switches
 to FM there and stays FM; DMR can't be picked in these bands. To keep a station, use **New from current** in the channel
@@ -447,8 +447,9 @@ while a scan runs, the broadcast band is quiet between stations.
 
 In the broadcast band the knob and **Up** / **Down** step 200 kHz, landing on the odd tenths (88.1, 88.3 ... 107.9)
 where stations are in the Americas. For 100 kHz steps set **Settings > Talk & listen > FM broadcast step** to 100 kHz.
-Either way you can type any frequency, 90.2 for example. In the air band **Auto** steps 25 kHz; set the VFO step to
-8.33 kHz for the narrow channels.
+Either way you can type any frequency, 90.2 for example. Those steps apply whether the station plays on the broadcast
+receiver or on the main receiver. In the air band **Auto** steps 25 kHz; set the VFO step to 8.33 kHz for the narrow
+channels.
 
 ## Channels the radio can't use
 

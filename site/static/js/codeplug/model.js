@@ -8,9 +8,11 @@
 // byte.
 
 import { CodeplugImage } from "./image.js";
+import { PAGERS_MAX, PAGER_QCII, PAGER_ALERT_MAX, PAGER_ALERT_DEFAULT, alertSoundError } from "./pagers.js";
 import {
 	LIMITS, CH_SIZE, bankBitmap, channelAddr, decodeChannel, encodeChannel, zoneLayout, decodeZone, encodeZone,
-	ZONE_BITMAP, ZONE_DATA, ZONE_RECORD, CONTACTS, CONTACT_SIZE, decodeContact, encodeContact, LIST_COUNTS, LISTS,
+	ZONE_EXT, ZONE_EXT_CH, ZONE_EXT_SIZE,
+	ZONE_BITMAP, ZONE_DATA, ZONE_LAYOUT, CONTACTS, CONTACT_SIZE, decodeContact, encodeContact, LIST_COUNTS, LISTS,
 	LIST_SIZE, decodeList, encodeList, DTMF_CONTACTS, decodeDtmf, encodeDtmf, validDtmf, APRS_BASE, APRS_SIZE,
 	decodeAprs, encodeAprs, decodeGeneral, encodeGeneral, VFO, LUCZ,
 } from "./records.js";
@@ -70,11 +72,14 @@ export function decode(image) {
 		if (!(b[ZONE_BITMAP + (slot >> 3)] & (1 << (slot & 7)))) continue;
 		const r = b.subarray(ZONE_DATA + slot * rec, ZONE_DATA + (slot + 1) * rec);
 		if (r[0] === 0x00 || r[0] === 0xFF) continue;
-		const z = decodeZone(r, per);
+		const ea = ZONE_EXT + slot * ZONE_EXT_SIZE;
+		const z = decodeZone(r, per, b.subarray(ea, ea + 2 * ZONE_EXT_CH));
 		m.zones.push({ name: z.name, channels: z.channels.map((x) => find(m.channels, x)), slot });
 	}
 	decodeHideTg(m, b);	// W2WFP
 	decodeTsAuto(m, b);	// W2WFP
+	decodeMdc(m, b);	// W2WFP
+	decodePagers(m, b);	// W2WFP: the Paging tab's pagers, and the channel each is given to
 	decodeKpg(m, b);	// W2WFP: systems, personalities, linked copies
 	decodeScans(m, b);	// W2WFP: scan lists, and the list each zone scans
 	decodeContactModes(m, b);	// W2WFP: each contact's mode
@@ -154,7 +159,7 @@ function same(a, b, keys) {
 
 const CHANNEL_KEYS = [
 	"name", "rxHz", "txHz", "mode", "power", "tot", "rxTone", "txTone", "bw", "rxOnly", "allSkip", "zoneSkip", "vox",
-	"squelch", "colorCode", "timeslot", "contact", "rxList", "aprs", "dmrId", "noBeep", "noEco", "dmo", "roam",
+	"squelch", "colorCode", "timeslot", "contact", "rxList", "aprs", "dmrId", "noBeep", "noEco", "dmo", "groupScan", "roam",
 	"aliasTs1", "aliasTs2", "useLocation", "lat", "lon", "sfr", "sfrA", "sfrB", "toneBurst",
 	"acceptBadCrc",
 ];
@@ -188,6 +193,8 @@ export function encode(m) {
 	for (let bank = 0; bank < 8; bank++) b.set(bits.subarray(bank * 16, bank * 16 + 16), bankBitmap(bank));
 	encodeHideTg(m, b);
 	encodeTsAuto(m, b);
+	encodeMdc(m, b);	// W2WFP
+	encodePagers(m, b);	// W2WFP: the pagers, after the channels have their numbers
 	encodeKpg(m, b);
 	encodeScans(m, b);	// W2WFP: scan lists, after the channels have their numbers
 	encodeContactModes(m, b);	// W2WFP: each contact's mode, after the contacts have their numbers
@@ -197,17 +204,25 @@ export function encode(m) {
 	encodeNxdnAlias(m, b);	// W2WFP: the NXDN alias
 	m.vfo.forEach((c, i) => c && putChannel(b.subarray(VFO[i], VFO[i] + CH_SIZE), c));
 
-	// Zones: packed into slots 0..n-1 in model order, the 80-channel layout. A 16-channel table is rewritten whole
+	// Zones: packed into slots 0..n-1 in model order. A record is 0xB0 (80 channels) or 0x30 (the 16-channel layout),
+	// and the slots are spaced by that record: writing them 0xB0 apart in a 0x30 table lands every zone after the first
+	// in the wrong record and scrambles the codeplug. The layout is not converted: a 16-channel table is rewritten whole
 	const per = zoneLayout(b);
-	if (per !== 80 && m.zones.length) b.fill(0, ZONE_DATA, ZONE_DATA + LIMITS.zones * ZONE_RECORD);
+	const zrec = 16 + 2 * per;
+	if (per !== 80 && m.zones.length) b.fill(0, ZONE_DATA, ZONE_DATA + LIMITS.zones * zrec);
 	const zones = m.zones.slice(0, LIMITS.zones);
 	zones.forEach((z, slot) => {
-		const r = b.subarray(ZONE_DATA + slot * ZONE_RECORD, ZONE_DATA + (slot + 1) * ZONE_RECORD);
+		const r = b.subarray(ZONE_DATA + slot * zrec, ZONE_DATA + (slot + 1) * zrec);
+		const ea = ZONE_EXT + slot * ZONE_EXT_SIZE;
+		const ext = b.subarray(ea, ea + 2 * ZONE_EXT_CH);
 		const want = { name: z.name, channels: z.channels.map(refNumber).filter((n) => n) };
-		const have = per === 80 ? decodeZone(r, 80) : null;
-		if (!have || have.name !== want.name || have.channels.join() !== want.channels.join()) encodeZone(want, r);
+		const have = decodeZone(r, per, ext);
+		if (!have || have.name !== want.name || have.channels.join() !== want.channels.join()) encodeZone(want, r, ext);
 		z.slot = slot;
 	});
+	// 0x806F is the second zone's last name byte in the 16-channel layout, and the marker the layout is read from: it
+	// stays 0xFF there, whatever that name held (its 16th byte has no room of its own in that layout)
+	if (per !== 80) b[ZONE_LAYOUT] = 0xFF;
 	for (let slot = 0; slot < LIMITS.zones; slot++) {
 		const a = ZONE_BITMAP + (slot >> 3), bit = 1 << (slot & 7);
 		b[a] = slot < zones.length ? b[a] | bit : b[a] & ~bit;
@@ -283,8 +298,8 @@ function fixLucz(b, m) {
 export function newChannel(fields = {}) {
 	return {
 		number: null, name: "", rxHz: 446006250, txHz: 446006250, mode: "fm", power: 0, tot: 0, rxTone: "",
-		txTone: "", bw: 12.5, rxOnly: false, allSkip: false, zoneSkip: false, hideTg: false, tsAuto: 0, vox: false, squelch: 0, colorCode: 1,
-		timeslot: 1, contact: null, rxList: null, aprs: null, dmrId: 0, noBeep: false, noEco: false, dmo: false,
+		txTone: "", bw: 12.5, rxOnly: false, allSkip: false, zoneSkip: false, hideTg: false, tsAuto: 0, mdc: 0, vox: false, squelch: 0, colorCode: 1,
+		timeslot: 1, contact: null, rxList: null, aprs: null, dmrId: 0, noBeep: false, noEco: false, dmo: false, groupScan: false,
 		roam: false, aliasTs1: 0, aliasTs2: 0, useLocation: false, lat: 0, lon: 0, sfr: false, sfrA: 0, sfrB: 0,
 		toneBurst: false, acceptBadCrc: false, kind: 0, w2sys: -1, w2link: null, ...fields,
 	};
@@ -312,6 +327,31 @@ export function remove(m, table, items) {
 	}
 }
 
+// W2WFP (w2wfp.md 45): the channels that carry exactly the same information. Every stored field but the number has to
+// match — frequency, mode, tones, contact, bandwidth, power, name — so two channels on one frequency that differ in
+// anything at all are two channels and both stay. Returns the copies to drop; the first of each set is the one kept
+export function duplicateChannels(m) {
+	const seen = new Set();
+	const dup = [];
+	for (const c of m.channels) {
+		const k = channelFingerprint(c);
+		if (seen.has(k)) dup.push(c);
+		else seen.add(k);
+	}
+	return dup;
+}
+
+// Everything a channel stores but its number, in one string, field order fixed so the same channel always gives the same
+function channelFingerprint(c) {
+	const out = [];
+	for (const k of Object.keys(c).sort()) {
+		if (k === "number") continue;
+		const v = c[k];
+		out.push(k, v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
+	}
+	return out.join("\u0001");
+}
+
 // --- Receive-only bands ---
 
 // The bands an FM channel only listens on (docs/spec/airband-and-broadcast.md): the air band, received in AM, and
@@ -323,6 +363,12 @@ export function listenBand(hz) {
 	if (hz >= BCAST_HZ[0] && hz < BCAST_HZ[1]) return "bcast";
 	return null;
 }
+
+// The bands the radio tunes at all (boards/dm32/board.c): the two transmit bands and the two receive-only ones. A
+// channel outside all four is one the radio could never tune, so an import leaves its row out instead of adding a
+// channel that can only sit there out of band
+export const RADIO_BANDS_HZ = [[65000000, 108000000], [108000000, 137000000], [136000000, 174000000], [400000000, 480000000]];
+export const radioBandOk = (hz) => RADIO_BANDS_HZ.some(([lo, hi]) => hz >= lo && hz <= hi);
 
 // A channel whose RX is in a listen band is RX only with TX on RX, as the radio's channel editor saves it: no stray TX
 // frequency from before (a channel read, imported or edited elsewhere) is shown, exported or written. A TX frequency
@@ -377,6 +423,12 @@ export function validate(m, { bands = null, features = null } = {}) {
 		for (const k of REFS) if (typeof c[k] === "number") warn("channels", c, k, "dangling", { number: c[k] });
 		if (c.dmrId > 0xFFFFFF) err("channels", c, "dmrId", "id_range");
 	}
+	// W2WFP pagers (paging.md 3): the radio arms a channel's tone decoder only for the pager that channel is given, so a
+	// pager no channel answers is one whose tones are typed and never heard
+	(m.pagers ?? []).forEach((p, i) => {
+		if (!m.channels.some((c) => c.pager === i)) warn("w2pager", null, null, "pager_unused", { n: i + 1, name: p.name ? ` \u201c${p.name}\u201d` : "" });
+	});
+
 	const names = new Map();
 	for (const c of m.channels) names.set(c.name, (names.get(c.name) || 0) + 1);
 	for (const c of m.channels) if (c.name && names.get(c.name) > 1) warn("channels", c, "name", "duplicate");
@@ -384,7 +436,10 @@ export function validate(m, { bands = null, features = null } = {}) {
 	for (const z of m.zones) {
 		if (!z.name) err("zones", z, "name", "no_name");
 		if (nameBytes(z.name) > LIMITS.name) err("zones", z, "name", "too_long", { max: LIMITS.name });
-		if (z.channels.length > LIMITS.zoneChannels) err("zones", z, "channels", "too_many", { max: LIMITS.zoneChannels, count: z.channels.length });
+		// A zone holds what its stock record takes (80 channels, or 16 in the older layout) plus the extension's 20, up to
+		// LIMITS.zoneChannels (records.js zoneLayout, ZONE_EXT)
+		const zoneMax = m.base ? Math.min(zoneLayout(m.base.bytes) + ZONE_EXT_CH, LIMITS.zoneChannels) : LIMITS.zoneChannels;
+		if (z.channels.length > zoneMax) err("zones", z, "channels", "too_many", { max: zoneMax, count: z.channels.length });
 		if (!z.channels.length) warn("zones", z, "channels", "empty");
 	}
 	for (const c of m.contacts) {
@@ -500,4 +555,198 @@ function encodeTsAuto(m, b) {
 	if (area.state === "newer") return;
 	const entries = dedupe(area.entries);
 	putArea(b, n === 0 ? deleteValue(entries, W2_TS_AUTO) : setValue(entries, W2_TS_AUTO, want));
+}
+
+// W2WFP (docs/spec/mdc1200.md 4): MDC-1200 on an FM channel. One settings-area key, a byte a channel: 0x803D the mode
+// (0 off, 1 on PTT press, 2 on release, 3 both). A burst carries the radio's own ID, one for the whole radio (0x803C),
+// so a channel no longer keeps one: 0x803E is the per-channel ID of earlier versions, read as absent and dropped by the
+// next save. A channel that isn't plain FM keeps no mode
+export const W2_MDC = 0x803D;
+export const W2_MDC_CHID = 0x803E;
+
+export function decodeMdc(m, b) {
+	const area = decodeArea(b);
+	const mode = getValue(area.entries, W2_MDC);
+	for (const c of m.channels) {
+		const i = c.number - 1;
+		c.mdc = mode && i >= 0 && i < mode.length ? mode[i] & 3 : 0;
+	}
+}
+
+// W2WFP (docs/spec/paging.md 3): the codeplug's pagers, built on the Paging tab and given to channels. Pager i is key
+// 0x0B00 + i, the fourteen byte record core/radio/pager.h documents (a page of two, three or four tones); their names are key 0x8044 (a count, then a length and
+// the UTF-8 bytes each), and the channel that uses one is key 0x8045's byte n - 1, pager + 1 (0: none). The list is
+// contiguous: the first absent record ends it, and every key past the list is deleted
+export const W2_PAGER = 0x0B00;
+export const W2_PAGER_NAMES = 0x8044;
+export const W2_PAGER_CH = 0x8045;
+// The alert sound (docs/spec/paging.md 5): a count of tones (1-3), then each tone's frequency and length, u16 LE each
+export const W2_PAGER_ALERT = 0x8046;
+
+function pagerOfRecord(v) {
+	const u16 = (i) => (v[i] ?? 0) | ((v[i + 1] ?? 0) << 8);
+	// byte 1 says how many tones past A the page has: 0 for two (a ten byte record reads as this), 1 for three, 2 for four
+	const extra = (v[1] ?? 0) & 3;
+	// A twenty-two byte record (pager.h version 3) carries each length in sixteen bits, so a tone may run 60 s: a zero
+	// there keeps what bytes 8 and 9 said, or the standard, as an older record has it
+	const v3 = v.length >= 22;
+	const len16 = (i, older) => (v3 && u16(i) ? u16(i) : older);
+	// A cap code belongs to a QCII page: on a two-tone page that byte pair is a leftover (the editor's default), and the
+	// tones are the page, so it reads as none
+	// A version 4 record names the tones it is sent with (a Kenwood's Encode tones) past the lengths: 0 is the pair
+	// the page listens for, which is what every older record means
+	const v4 = v.length >= 26;
+	return { kind: (v[0] >> 1) & 3, cap: ((v[0] >> 1) & 3) === PAGER_QCII ? u16(2) : 0, aHz10: u16(4), bHz10: u16(6),
+		aLen: len16(14, v[8] ?? 0), bLen: len16(16, v[9] ?? 0), cLen: v3 ? u16(18) : 0, dLen: v3 ? u16(20) : 0,
+		cHz10: extra >= 1 ? u16(10) : 0, dHz10: extra >= 2 ? u16(12) : 0,
+		encAHz10: v4 ? u16(22) : 0, encBHz10: v4 ? u16(24) : 0, name: "" };
+}
+
+function pagerRecord(p) {
+	// pager.h PAGER_REC_LEN (26, version 4): tones C and D after the two a version 1 record held, the four lengths,
+	// then the encode pair a Kenwood's Encode section sets
+	const out = new Uint8Array(26);
+	out[0] = ((Number(p.kind) & 3) << 1) | 1;	// on, and the kind
+	const extra = p.dHz10 ? 2 : p.cHz10 ? 1 : 0;
+	out[1] = extra;
+	// Only a QCII page carries a cap code: a two-tone page writes 0 there, so the record never leaves the radio a cap code
+	// to ignore (an older editor's leftover is dropped the next time the codeplug is written)
+	out[2] = Number(p.kind) === PAGER_QCII ? p.cap & 0xFF : 0;
+	out[3] = Number(p.kind) === PAGER_QCII ? (p.cap >> 8) & 0xFF : 0;
+	out[4] = (p.aHz10 ?? 0) & 0xFF;
+	out[5] = ((p.aHz10 ?? 0) >> 8) & 0xFF;
+	out[6] = (p.bHz10 ?? 0) & 0xFF;
+	out[7] = ((p.bHz10 ?? 0) >> 8) & 0xFF;
+	out[8] = Math.min(p.aLen ?? 0, 255);	// 25.5 s, what a record's first fourteen bytes can say
+	out[9] = Math.min(p.bLen ?? 0, 255);
+	if (extra >= 1 && p.cHz10) {
+		out[10] = p.cHz10 & 0xFF;
+		out[11] = (p.cHz10 >> 8) & 0xFF;
+	}
+	if (extra >= 2 && p.dHz10) {
+		out[12] = p.dHz10 & 0xFF;
+		out[13] = (p.dHz10 >> 8) & 0xFF;
+	}
+	// The four lengths as version 3 holds them (100 ms units, sixteen bits each): bytes 8 and 9 keep what an older
+	// firmware reads, 25.5 s at most, and 0 is the standard for A and B and tone B's length for C and D
+	const w16 = (at, v) => { out[at] = v & 0xFF; out[at + 1] = (v >> 8) & 0xFF; };
+	const units = (v, max) => Math.min(Number(v) || 0, max);
+	w16(14, units(p.aLen, 600));
+	w16(16, units(p.bLen, 600));
+	w16(18, extra >= 1 && p.cHz10 ? units(p.cLen, 600) : 0);
+	w16(20, extra >= 2 && p.dHz10 ? units(p.dLen, 600) : 0);
+	// The tones the page is sent with, where they are its own (0: the tones it listens for). A tone off the band is not
+	// written, so the record never asks the radio for something it will not play
+	const hz = (v) => (v >= 2000 && v <= 30000 ? v : 0);
+	w16(22, hz(Number(p.encAHz10) || 0));
+	w16(24, hz(Number(p.encBHz10) || 0));
+	return out;
+}
+
+export function decodePagers(m, b) {
+	const entries = decodeArea(b).entries;
+	m.pagers = [];
+	for (let i = 0; i < PAGERS_MAX; i++) {
+		const v = getValue(entries, W2_PAGER + i);
+		if (!v || !v.length || !(v[0] & 1)) break;
+		m.pagers.push(pagerOfRecord(v));
+	}
+	const names = getValue(entries, W2_PAGER_NAMES);
+	if (names && names.length) {
+		let at = 1;
+		for (let i = 0; i < names[0] && i < m.pagers.length; i++) {
+			const n = names[at++] ?? 0;
+			m.pagers[i].name = new TextDecoder().decode(names.subarray(at, at + n));
+			at += n;
+		}
+	}
+	// the alert sound: a record the radio can play, else the radio's own
+	m.pagerAlert = [];
+	const snd = getValue(entries, W2_PAGER_ALERT);
+	if (snd && snd.length >= 1) {
+		const list = [];
+		for (let i = 0; i < Math.min(snd[0], PAGER_ALERT_MAX); i++) {
+			const at = 1 + 4 * i;
+			if (at + 3 >= snd.length) break;
+			list.push({ hz: snd[at] | (snd[at + 1] << 8), ms: snd[at + 2] | (snd[at + 3] << 8) });
+		}
+		if (snd[0] >= 1 && snd[0] <= PAGER_ALERT_MAX && !alertSoundError(list)) m.pagerAlert = list;
+	}
+	const assign = getValue(entries, W2_PAGER_CH);
+	for (const c of m.channels) {
+		const k = assign && c.number ? (assign[c.number - 1] ?? 0) : 0;
+		c.pager = k >= 1 && k <= m.pagers.length ? k - 1 : null;
+		if (c.pager == null) delete c.pager;
+	}
+}
+
+function encodePagers(m, b) {
+	const area = decodeArea(b);
+	if (area.state === "newer") return;
+	const have = dedupe(area.entries);
+	let entries = have;
+	const list = m.pagers ?? [];
+	// the definitions: the keys past the list go
+	const stale = [];
+	for (const e of have) if (e.key >= W2_PAGER && e.key < W2_PAGER + PAGERS_MAX && e.key - W2_PAGER >= list.length) stale.push(e.key);
+	for (const k of stale) entries = deleteValue(entries, k);
+	list.forEach((p, i) => (entries = setValue(entries, W2_PAGER + i, pagerRecord(p))));
+	// names, and the channel each pager is given to
+	if (list.length) {
+		const out = [list.length];
+		for (const p of list) {
+			const text = [...new TextEncoder().encode(String(p.name ?? "").slice(0, 16))];
+			out.push(text.length, ...text);
+		}
+		entries = setValue(entries, W2_PAGER_NAMES, Uint8Array.from(out));
+	} else {
+		entries = deleteValue(entries, W2_PAGER_NAMES);
+	}
+	// the alert sound: default (or nothing) means no key, so the radio plays its own
+	const snd = m.pagerAlert ?? [];
+	if (snd.length && !alertSoundError(snd)) {
+		const out = [snd.length];
+		for (const t of snd) out.push(t.hz & 0xFF, (t.hz >> 8) & 0xFF, t.ms & 0xFF, (t.ms >> 8) & 0xFF);
+		entries = setValue(entries, W2_PAGER_ALERT, Uint8Array.from(out));
+	} else {
+		entries = deleteValue(entries, W2_PAGER_ALERT);
+	}
+	const assign = new Uint8Array(LIMITS.channels);
+	let hi = 0;
+	for (const c of m.channels) {
+		if (!c.number || c.pager == null || !(c.pager >= 0 && c.pager < list.length)) continue;
+		assign[c.number - 1] = c.pager + 1;
+		hi = Math.max(hi, c.number);
+	}
+	entries = hi ? setValue(entries, W2_PAGER_CH, assign.slice(0, hi)) : deleteValue(entries, W2_PAGER_CH);
+	const same = entries.length === have.length &&
+		entries.every((e, i) => e.key === have[i].key && e.value.length === have[i].value.length && e.value.every((x, j) => x === have[i].value[j]));
+	if (!same) putArea(b, entries);
+}
+
+// A trailing run of zero bytes trimmed: a key that is absent and one holding only zeros read the same
+function trimZeros(bytes) {
+	let n = bytes.length;
+	while (n > 0 && bytes[n - 1] === 0) n--;
+	return bytes.slice(0, n);
+}
+
+function putArrayKey(b, key, want) {
+	const area = decodeArea(b);
+	if (area.state === "newer") return;
+	const have = getValue(area.entries, key);
+	if ((have == null && want.length === 0) || (have != null && have.length === want.length && have.every((x, i) => x === want[i]))) return;
+	const entries = dedupe(area.entries);
+	putArea(b, want.length === 0 ? deleteValue(entries, key) : setValue(entries, key, want));
+}
+
+function encodeMdc(m, b) {
+	const mode = new Uint8Array(LIMITS.channels);
+	for (const c of m.channels) {
+		if (!c.number) continue;
+		const i = c.number - 1;
+		mode[i] = c.mode === "fm" && !c.kind ? (c.mdc ?? 0) & 3 : 0;
+	}
+	putArrayKey(b, W2_MDC, trimZeros(mode));
+	putArrayKey(b, W2_MDC_CHID, new Uint8Array(0));	// a channel's own ID: retired, never written (2)
 }

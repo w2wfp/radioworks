@@ -146,7 +146,7 @@ channel.
 
 | Field | Meaning |
 |---|---|
-| Channel Spacing | Narrow (12.5 kHz, 9600 bps) or Very Narrow (6.25 kHz, 4800 bps), as Kenwood KPG-D1 names them |
+| Channel Spacing | Narrow (12.5 kHz, 9600 bps) or Very Narrow (6.25 kHz, 4800 bps), as a KPG-style CPS names them |
 | Squelch | RAN: every call on the RAN. Selective: the group and calls to this radio |
 | RX RAN | Radio access number heard, 0-63. 0 receives every RAN |
 | TX RAN | RAN sent. Blank: the RX RAN (1 when the RX RAN is 0) |

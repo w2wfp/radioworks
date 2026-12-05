@@ -5,12 +5,12 @@
 
 [Guide home](README.md) · Back: [P25](05-p25.md) · Next: [Scanning](07-scanning.md)
 
-RadioWorks talks NXDN conventional with Kenwood radios and Kenwood NXR repeaters. This page uses Kenwood's words
+RadioWorks talks NXDN conventional with Kenwood NXDN radios and other NXDN radios and repeaters. This page uses the NXDN field names
 (RAN, Group ID, Very Narrow) so it matches KPG.
 
 ## The fields
 
-| Field | What it means | Kenwood (KPG) name |
+| Field | What it means | CPS name |
 |---|---|---|
 | **Channel Spacing** | **Very Narrow 6.25 kHz (4800)** or **Narrow 12.5 kHz (9600)**. Must match the other radios | Channel Spacing |
 | **RX RAN** | The RAN you listen for, 0 to 63. RAN 0 hears every RAN | RAN (receive) |
@@ -24,10 +24,10 @@ RadioWorks talks NXDN conventional with Kenwood radios and Kenwood NXR repeaters
 On the system (Mode/Channel → an NXDN system → General):
 
 - **NXDN Radio ID** gives every channel of the system the same unit ID.
-- **Use Group IDs** turns group calls on or off for every channel of the system at once. Off is how many Kenwood
+- **Use Group IDs** turns group calls on or off for every channel of the system at once. Off is how many NXDN
   fleets run: no Group ID, the RAN does the work.
 
-## Example: a Kenwood NXR repeater
+## Example: an NXDN repeater (NXR-810)
 
 Repeater 451.150 receive / 456.150 transmit (example numbers), NXDN 4800, radios receive on RAN 10 and transmit on
 RAN 20, no group calls.
@@ -41,23 +41,23 @@ RAN 20, no group calls.
 > Remember: NXDN on business frequencies is Part 90. RadioWorks is for amateur use, and Part 90 needs a certified
 > radio and a license.
 
-## Kenwood-style features
+## NXDN features RadioWorks matches
 
 ### Your name on their screen (NXDN alias)
 
 On the **Radio** tab, type up to 14 characters in **NXDN alias** (like `W2ABC MOBILE`). The radio sends it with every
-clear NXDN call, the way a Kenwood does, so Kenwood radios can show your name instead of just your ID. It is not sent
+clear NXDN call, the way NXDN radios do, so other NXDN radios can show your name instead of just your ID. It is not sent
 on encrypted calls.
 
-> This is new and still being checked against Kenwood radios. If a Kenwood shows only your unit ID: make sure the
-> alias is set and the channel is clear (not scrambled), and check that the Kenwood is set to show over-the-air
+> This is new and still being checked against NXDN radios. If the other radio shows only your unit ID: make sure the
+> alias is set and the channel is clear (not scrambled), and check that it is set to show over-the-air
 > aliases.
 
 ### Talk confirmation
 
 When an NXR repeater takes your call, it sends your unit ID back when you let go of PTT. RadioWorks watches for it:
 
-- The **green LED flashes** green, off, green, like a Kenwood's confirmation light. No tone.
+- The **green LED flashes** green, off, green, like the other radio's confirmation light. No tone.
 - On the standard screen it also shows **"Repeater confirmed: TX RAN 20, RX RAN 10"**. In simple mode, the LED only.
 - On simplex nothing shows, because there is no repeater to confirm.
 
@@ -83,4 +83,4 @@ fills in the caller's ID a moment later, instead of waiting up to half a second.
 - Conventional only. NXDN trunking is on the future list.
 - 9600 full-rate voice is not supported (9600 with the normal half-rate voice works).
 - The RX group list isn't used on NXDN. Use **RAN** squelch to hear every group on the RAN.
-- The radio doesn't show a Kenwood's alias on receive yet.
+- The radio doesn't show another radio's alias on receive yet.

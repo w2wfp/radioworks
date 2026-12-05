@@ -271,6 +271,19 @@
 #ifndef CONFIG_SIG_TONES
 #define CONFIG_SIG_TONES		CONFIG_BEEP
 #endif
+// Two-tone / QCII paging (docs/spec/paging.md): the decoder on the received audio, the pager record and the alert.
+// A page's steps are the beep engine's, so a build without BEEP has no pager either
+#ifndef CONFIG_PAGER
+#define CONFIG_PAGER			CONFIG_BEEP
+#endif
+#if CONFIG_PAGER && !CONFIG_BEEP
+#error "CONFIG_PAGER needs CONFIG_BEEP"
+#endif
+// MDC-1200 (docs/spec/mdc1200.md): the burst keyed at a PTT press or release, and the decoder on the received FM audio.
+// An FM feature, so a build without FM has none of it
+#ifndef CONFIG_MDC
+#define CONFIG_MDC			CONFIG_FM
+#endif
 #if CONFIG_SIG_TONES && !CONFIG_BEEP
 #error "CONFIG_SIG_TONES needs CONFIG_BEEP"
 #endif

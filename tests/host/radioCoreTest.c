@@ -2066,6 +2066,56 @@ static void dmr_start(bool codec)
 	run(50);
 }
 
+// W2WFP (w2wfp.md 9): a channel's Group ID scan hears every group, on any color code and either slot, without the
+// monitor key: the channel is a digital monitor channel while it is tuned, and only while it is tuned
+static void test_dmr_group_scan(void)
+{
+	const radio_dmr_view_t *d = &sm.view.dmr;
+	dmr_start(false);
+	burst_ts = 1;
+	// As programmed: a talkgroup that is neither the channel's own nor in its list is not heard
+	hear_call(true, 777, 9991234, 2, 1, false);
+	CHECK(d->state != RDMR_RX);
+	burst_lc((uint8_t[9]){ 0 }, 2, true);
+	run(4000);
+
+	// Group ID scan on: the same call plays, and so does another color code on the other slot
+	uint8_t lc[9];
+	chans[4].group_scan = true;
+	req(RREQ_ZONE_POS, 0);
+	run(50);
+	req(RREQ_ZONE_POS, 3);
+	run(50);
+	CHECK(d->hear_all && !d->hear_all_latch);	// the channel's own, not a latched monitor key
+	hear_call(true, 777, 9991234, 2, 1, false);
+	CHECK(d->state == RDMR_RX && d->call.dst == 777 && d->call.src == 9991234);
+	mk_lc(lc, true, 777, 9991234);
+	burst_lc(lc, 2, true);
+	run(600);
+	CHECK(d->state != RDMR_RX);
+	burst_ts = 2;
+	hear_call(true, 888, 9991234, 5, 1, false);
+	CHECK(d->state == RDMR_RX && d->call.dst == 888);
+	mk_lc(lc, true, 888, 9991234);
+	burst_lc(lc, 5, true);
+	run(600);
+	CHECK(d->state != RDMR_RX);
+
+	// Off again: the channel hears its own groups only
+	chans[4].group_scan = false;
+	req(RREQ_ZONE_POS, 0);
+	run(50);
+	req(RREQ_ZONE_POS, 3);
+	run(50);
+	CHECK(!d->hear_all);
+	burst_ts = 0;
+	hear_call(true, 777, 9991234, 2, 1, false);
+	CHECK(d->state != RDMR_RX);
+	mk_lc(lc, true, 777, 9991234);
+	burst_lc(lc, 2, true);
+	run(600);
+}
+
 // W2WFP Auto timeslot (docs/spec/w2wfp.md 39): an Auto channel plays its talkgroups on either slot of the repeater,
 // talks on the slot of the last call that played (the reply window kept), and the UI's write of the key takes over
 // from what the radio learned. A channel as programmed hears its own slot only
@@ -6582,7 +6632,7 @@ static void test_factory_reset(void)
 	CHECK(settings_flush());
 	n_ev = 0;
 	CHECK(ui_svc_factory_reset());
-	sim_flash_cut_after(448);	// the settings records (page 1: 188 + 4 bytes, page 0: 252 + 4, rounded up as the sizes are) go in, the native erase fails
+	sim_flash_cut_after(452);	// the settings records (page 1: 188 + 4 bytes, page 0: 256 + 4, rounded up as the sizes are) go in, the native erase fails
 	storage_job_poll();
 	sim_flash_power_on();
 	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "native") != NULL);
@@ -12052,6 +12102,7 @@ int main(void)
 	test_tone_lists();
 	test_dmr_rx();
 	test_dmr_ts_auto();
+	test_dmr_group_scan();
 	test_dmr_rssi_hold();
 	test_fm_rssi_raw();
 	test_dmr_tx();

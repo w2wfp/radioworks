@@ -9,6 +9,7 @@
 import { parseFreq, parseTone, mhz } from "./fields.js";
 import { LIMITS, POWER_NAMES, CALL_TYPES, validDtmf } from "./records.js";
 import { newChannel, newContact, remove, assignNumbers } from "./model.js";
+import { LINKED } from "./kpg.js";
 
 // --- RFC 4180 ---
 
@@ -233,6 +234,13 @@ const NUMBER = (max) => ({ header: "Number", aliases: ["No", "#", "Index"], key:
 	r.number = asInt(1, max, null)(s);
 } });
 
+// The systems a contact may belong to: the records kpg.js LINKED ties a KPG system to (trunked, and NXDN's radio ID
+// system). A talk group of one is its own contact, apart from a conventional contact of the same ID (w2wfp.md 28)
+const CONTACT_SYSTEM = new Set(Object.values(LINKED).map((x) => x.type));
+const contactSystems = (m) => (m.systems ?? []).filter((s) => CONTACT_SYSTEM.has(s.type));
+
+// A contact's system by name: its own column, so a talk group imported from a spreadsheet or this file's export keeps
+// going to its trunked system and not to Conventional
 export const TABLES = {
 	contacts: {
 		file: "contacts.csv",
@@ -242,6 +250,24 @@ export const TABLES = {
 			c("ID", "id", asInt(1, 0xFFFFFF), undefined, ["DMR ID", "Call ID", "Radio ID", "TG", "Talkgroup"]),
 			c("Call Type", "type", asWord(TYPES, "group"), (r) => TYPES[r.type], ["Type"]),
 			c("Timeslot", "timeslot", asInt(0, 2, 0), (r) => r.timeslot || "", ["TS", "Timeslot Override"]),
+			{
+				header: "System", aliases: ["Trunked System", "Trunking System", "Trunked system"], key: "trunk", essential: true,
+				get: (r) => r.trunk?.name ?? "",
+				set: (r, s, m) => {
+					const name = s.trim();
+					if (!name) {
+						if (r.trunk) r.trunk = null;	// blank: conventional, and a system it had goes
+						return;
+					}
+					// by the system record's name, or the KPG system's that fronts it (either is what a user sees)
+					const same = (a, b) => String(a).trim().toLowerCase() === b;
+					const want = name.toLowerCase();
+					const hit = contactSystems(m).find((x) => same(x.name, want)) ??
+						(m.w2systems ?? []).find((s) => LINKED[s.proto] && s.trunk && same(s.name, want))?.trunk ?? null;
+					if (!hit) throw new Bad("unknown_ref", { name });
+					r.trunk = hit;
+				},
+			},
 		],
 		create: () => newContact(),
 		required: ["name", "id"],
@@ -335,6 +361,7 @@ export const TABLES = {
 			c("No Beep", "noBeep", asBool, (r) => yesNo(r.noBeep)),
 			c("No Eco", "noEco", asBool, (r) => yesNo(r.noEco)),
 			c("DMO", "dmo", asBool, (r) => yesNo(r.dmo)),
+			c("Group ID Scan", "groupScan", asBool, (r) => yesNo(r.groupScan), ["Group Scan"]),	// W2WFP (w2wfp.md 9)
 			c("Accept Invalid CRC", "acceptBadCrc", asBool, (r) => yesNo(r.acceptBadCrc)),
 			c("Roaming", "roam", asBool, (r) => yesNo(r.roam)),
 			c("Talker Alias TS1", "aliasTs1", asInt(0, 3, 0)),
@@ -462,8 +489,9 @@ export function importTable(m, text, table = detect(text)) {
 				col.set(work, row[index] ?? "", m, (e) => problems.push({ row: i + 1, column: col.header, code: e.code, params: e.params }));
 			} catch (e) {
 				if (!(e instanceof Bad)) throw e;
-				// a new record without a usable required value (name, frequency, ID) would only be a default; skip it
-				const lost = fresh && spec.required.includes(col.key);
+				// a new record without a usable required value (name, frequency, ID) would only be a default; skip it. So is
+				// one whose system can't be found: a talk group that would quietly land under Conventional
+				const lost = fresh && (spec.required.includes(col.key) || col.essential);
 				problems.push({ row: i + 1, column: col.header, code: e.code, params: e.params, skipped: lost });
 				skip ||= lost;
 			}

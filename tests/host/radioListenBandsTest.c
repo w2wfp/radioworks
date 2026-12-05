@@ -90,8 +90,8 @@ static bool r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
 }
 static bool r_rx_am(uint32_t hz, radio_bw_t bw)
 {
-	if (hw.am_refuse) {
-		return false;
+	if (hw.am_refuse || !board_in_band(hz, false)) {
+		return false;	// as the boards do: out of its bands, no AM (and the core falls back to FM)
 	}
 	hw.rx_hz = hz;
 	hw.am_calls++;
@@ -150,11 +150,13 @@ static void v_encode(const int16_t *pcm, uint8_t *bits) { (void)pcm; memset(bits
 static void v_decode(const uint8_t *bits, int16_t *pcm) { (void)bits; memset(pcm, 0, VOCODER_FRAME_SAMPLES * 2); }
 static const hal_vocoder_t fake_vocoder = { v_present, v_reset, v_encode, v_decode, NULL, NULL, NULL, NULL, NULL };
 
-// A band table with the air band and the broadcast band: RX-only bands below the VHF transmit band
+// A band table with the air band and the broadcast band: RX-only bands below the VHF transmit band. The air band runs to
+// RADIO_AM_HI_HZ (137 MHz), as the boards' entries do, overlapping the VHF transmit band's 136 MHz start: the core still
+// refuses to transmit there (radio_am_tx_refused)
 static const band_t bands[] = {
 	{ 136000000, 174000000, true },
 	{ 400000000, 480000000, true },
-	{ 108000000, 136000000, false },
+	{ 108000000, 137000000, false },
 	{ 65000000, 108000000, false },
 };
 static const char *const power_names[] = { "L", "M", "H" };
@@ -437,9 +439,9 @@ static void test_fm_and_dmr(void)
 	CHECK(sm.view.tx_deny == TXDENY_AM && hw.tx_calls == tx);
 	ptt(false);
 
-	req(RREQ_ZONE_POS, 5);	// Edge 136.975: still the air band (to 137 MHz exclusive)
+	req(RREQ_ZONE_POS, 5);	// Edge 136.975: still the air band (to 137 MHz exclusive), so AM and not FM
 	run(50);
-	CHECK(sm.view.am);
+	CHECK(sm.view.am && hw.am && hw.rx_hz == 136975000);
 
 	// Leaving AM: the next channel goes through rx() again
 	int rx = hw.rx_calls;
@@ -575,13 +577,31 @@ static void test_bcast_channel(void)
 static void test_bcast_dead(void)
 {
 	start();
-	bc.dead = true;		// the receiver doesn't answer: a fault, quiet, still no transmit
-	req(RREQ_ZONE_POS, 6);
+	bc.dead = true;		// the receiver doesn't answer: the band plays on the channel receiver instead of going silent
+	int rx = hw.rx_calls;
+	req(RREQ_ZONE_POS, 6);	// WXYZ 101.100
 	run(100);
-	CHECK(sm.view.bcast && sm.view.bcast_fault && !bc.on && sm.view.state == RS_IDLE);
+	CHECK(!sm.view.bcast && sm.view.bcast_fault && !bc.on && !bc.audio);
+	CHECK(hw.rx_calls == rx + 1 && hw.rx_hz == 101100000);	// the channel receiver, where it wasn't tried before
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM);	// still an FM, receive-only band
+	// Tried once, not on every tune: a receiver that didn't answer won't start answering
+	int pw = bc.power_calls;
+	req(RREQ_ZONE_POS, 7);	// the DMR channel at 99.900: FM here too, on the channel receiver
+	run(100);
+	CHECK(bc.power_calls == pw && !bc.on);
+	CHECK(!sm.view.bcast && sm.view.bcast_fault && hw.rx_hz == 99900000 && sm.view.ch.mode == RADIO_MODE_FM);
+	// No transmit there, whatever plays it
 	ptt(true);
 	CHECK(sm.view.tx_deny == TXDENY_BCAST && hw.tx_calls == 0);
 	ptt(false);
+	// The VFO steps by the broadcast step in the band, playing on either receiver
+	CHECK(sm.view.vfo_step_hz == 200000);
+	req(RREQ_VFO_SET, 100100000);
+	run(50);
+	CHECK(!sm.view.bcast && hw.rx_hz == 100100000);
+	req(RREQ_VFO_STEP, 1);
+	run(30);
+	CHECK(sm.view.ch.rx_hz == 100300000 && sm.view.vfo_step_hz == 200000);
 }
 
 // The broadcast step: 200 kHz between odd tenths of a MHz, from on or off that grid, or 100 kHz

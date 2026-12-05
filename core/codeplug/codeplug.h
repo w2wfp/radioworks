@@ -19,7 +19,7 @@
 // without its continuations is a Latin-1 byte. The rule the CPS and the radio use, also exposed for tests
 // (core/codeplug/codeplug.c)
 bool name_field_ok(const uint8_t *p, unsigned len, bool *empty);
-#define CODEPLUG_ZONE_MAX	80	// channels per zone
+#define CODEPLUG_ZONE_MAX	100	// channels per zone (80 in the stock record, 20 in the zone's extension: codeplug.c)
 #define CODEPLUG_DMR_ID_MAX	16776415u	// a radio's own ID; the IDs above it are the system's (gateways, all call)
 
 typedef struct {
@@ -39,6 +39,7 @@ typedef struct {
 	uint16_t listen_list;	// RX group list index, 0 = none
 	uint32_t dmr_id;	// own DMR ID for this channel, 0 = the radio's
 	bool dmo;		// direct mode even when RX and TX differ (open-firmware "force DMO")
+	bool group_scan;	// Group ID scan: hear every group on this channel, as digital monitor (docs/spec/w2wfp.md 9)
 	bool accept_bad_crc;	// control messages and voice LC that fail their check, taken when they repeat (fec/rx_seen.h)
 	uint16_t tot_s;		// TX time-out, 0 = the radio's
 	uint8_t alias_tx;	// talker alias TX: CODEPLUG_ALIAS_TS1_* / _TS2_* bits
@@ -150,7 +151,8 @@ bool codeplug_delete_zone(uint16_t index);
 uint16_t codeplug_zone_written(void);
 // The index a zone added now (codeplug_set_zone with index == count) would take
 uint16_t codeplug_zone_add_index(void);
-// Channels one zone can hold: CODEPLUG_ZONE_MAX, or 16 in a codeplug with the older 16-channel zone records
+// Channels one zone can hold here: 100, or 36 in a codeplug with the older 16-channel zone records (the stock record's
+// 16 plus the 20 of our extension). Never more than CODEPLUG_ZONE_MAX
 uint16_t codeplug_zone_capacity(void);
 // The radio name (the open-firmware callsign field, 8 characters), "" if none
 #define CODEPLUG_RADIO_NAME_LEN	8

@@ -62,6 +62,27 @@
 #define CODEPLUG_KEY_W2_CFOLDER		0x8035u	// bytes: byte n - 1 is contact n's folder + 1 (the editor's)
 #define CODEPLUG_KEY_W2_CZONE		0x8036u	// bytes: byte n - 1 is contact n's zone + 1 (the editor's)
 #define CODEPLUG_KEY_W2_CCOLOR		0x8038u	// bytes: W2WFP contact colors (w2wfp.md 38): 4 bytes each, the ID (u24) then bit 7 group, bits 0-3 the color
+// W2WFP MDC-1200 (docs/spec/mdc1200.md): the radio's own unit ID (FM only, 0 = none) and, per channel, the mode a
+// page of it goes out in and the channel's own ID
+#define CODEPLUG_KEY_W2_MDC_ID		0x803Cu	// uint: the radio's MDC unit ID 0000-FFFF, 0 = none
+#define CODEPLUG_KEY_W2_MDC_SIDETONE	0x8047u	// enum: a short beep after the release burst, 0 off (absent), 1 on
+#define CODEPLUG_KEY_W2_MDC		0x803Du	// bytes: byte n - 1 is channel n's MDC mode, 0 off, 1 on PTT press, 2 on release, 3 both
+#define CODEPLUG_KEY_W2_MDC_CHID	0x803Eu	// bytes: channel n's own unit ID, 2 bytes each (u16 LE), 0 = the radio's
+#define CODEPLUG_KEY_W2_CONTACT_MDC	0x8043u	// bytes: contact n - 1 = 1: an MDC-1200 contact (an FM unit ID), 0 otherwise
+// W2WFP pagers (docs/spec/paging.md 3.1): the Paging tab's list, its names, the channel each is given to, and the alert
+// sound the radio plays when one is decoded
+#define CODEPLUG_KEY_W2_PAGER_NAMES	0x8044u	// bytes: a count of pagers, then a length byte and its UTF-8 name each
+#define CODEPLUG_KEY_W2_PAGER_CH	0x8045u	// bytes: byte n - 1 is channel n's pager index + 1 (0: none)
+#define CODEPLUG_KEY_W2_PAGER_ALERT	0x8046u	// record: the alert sound (radio/pager.h PAGER_ALERT_REC_LEN)
+#define CODEPLUG_KEY_W2_PAGER_GAP	0x8048u	// uint: the silence between a page's tones, ms (0-2000)
+#define CODEPLUG_KEY_W2_PAGER_DELAY	0x8049u	// uint: the silence before a page's first tone, ms (0-2000)
+#define CODEPLUG_KEY_W2_PAGER_SIDETONE	0x804Au	// enum: play the page through the speaker as it goes out, 0 off (absent), 1 on
+// W2WFP (w2wfp.md 36.4): Mic gain for a mode of its own, 0..10, 2 dB a step as CODEPLUG_KEY_W2_MIC_GAIN; absent = the
+// radio's Mic gain. A P25 system that hears the radio quietly is fixed here without touching FM, DMR or NXDN
+#define CODEPLUG_KEY_W2_MIC_GAIN_FM	0x803Fu	// uint: FM's microphone gain
+#define CODEPLUG_KEY_W2_MIC_GAIN_DMR	0x8040u	// uint: DMR's
+#define CODEPLUG_KEY_W2_MIC_GAIN_NXDN	0x8041u	// uint: NXDN's
+#define CODEPLUG_KEY_W2_MIC_GAIN_P25	0x8042u	// uint: P25's
 #define CODEPLUG_KEY_W2_CH_CLIST	0x8037u	// bytes: byte n - 1 is channel n's contact list + 1 in bits 0-6, bit 7 private calls
 #define CODEPLUG_KEY_W2_TS_AUTO	0x8039u	// bytes: W2WFP channel n's timeslot in bits 2(n-1)..+1: 0 as programmed, 1 Auto, 2 Auto on TS1, 3 Auto on TS2
 #define CODEPLUG_KEY_W2_FOLDER_SYS	0x803Au	// bytes: per folder a count, then the Mode/Channel systems it serves + 1 (the editor's)
@@ -81,6 +102,9 @@
 #define CODEPLUG_KEY_SYS_CHAN	0x0200u		// system entries: sites, channels, plan rows (0x0200-0x02FF)
 #define CODEPLUG_KEY_SYS_KEY	0x0300u		// a system's own secret, key = 0x0300 + system (0x0300-0x03FF)
 #define CODEPLUG_KEY_CH_TAG	0x0400u		// channel tags, 0x0400 + channel - 1 (0x0400-0x07FF)
+// Two-tone / QCII paging (docs/spec/paging.md 3): channel n's pager, key 0x0B00 + n - 1 (0x0B00-0x0EFF),
+// the radio/pager.h record (PAGER_REC_LEN bytes)
+#define CODEPLUG_KEY_CH_PAGER	0x0B00u
 #define CODEPLUG_KEY_MODE_SET	0x0A00u		// a kind's radio-wide record, key = 0x0A00 + kind (0x0A00-0x0AFF)
 #define CODEPLUG_KEY_TARGET	0x1000u		// call targets the contact record can't hold (0x1000-0x17FF)
 #define CODEPLUG_KEY_TLIST	0x1800u		// receive lists of call targets (0x1800-0x18FF)

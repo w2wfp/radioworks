@@ -6,8 +6,9 @@
 // pasted makes (or updates) that trunked system: its identity, sites, control channels and talkgroups.
 
 import { register } from "./extensions.js";
-import { parseRr, importRr, previewRr, parseRrSystem, previewRrSystem, importRrSystem, parseSheet, importSheet, RrError } from "../codeplug/rr.js";
+import { parseRr, importRr, previewRr, parseRrSystem, previewRrSystem, importRrSystem, parseSheet, importSheet, pickTrunk, RrError } from "../codeplug/rr.js";
 import { TRUNK } from "../codeplug/kpg.js";
+import { T3_CHANS, T3_CTRL } from "../codeplug/mode_t3.js";
 
 // A CSV that is a RadioReference table (and not one of the editor's own tables or a CHIRP file): RadioReference's
 // "Alpha Tag" column, and a table parseRr reads
@@ -46,11 +47,22 @@ export function openRrImport(api, text = "", zoneName = "RadioReference") {
 	const tgCh = h("input", { type: "checkbox", id: "rr-tgch", checked: true });
 	const tgChRow = h("div", { class: "form-row", hidden: true }, h("label", { for: tgCh.id }, tgCh, " ", t("editor.rr.tg_channels")));
 	const showTgCh = () => (tgChRow.hidden = tgRow.hidden || trunkSel.value === "-1");
-	trunkSel.addEventListener("change", showTgCh);
+	// Until the user picks a system, the dialog picks the one the talkgroups most likely belong to (pickTrunk): a
+	// talkgroup CSV that lands in Conventional is not what its uploader meant
+	let trunkPicked = false;
+	trunkSel.addEventListener("change", () => {
+		trunkPicked = true;
+		showTgCh();
+	});
+	const tgNone = h("p", { class: "small muted", hidden: true }, t("editor.rr.tg_none"));
 	const skipEnc = h("input", { type: "checkbox", id: "rr-enc", checked: true });
 	const encRow = h("div", { class: "form-row", hidden: true }, h("label", { for: skipEnc.id }, skipEnc, " ", t("editor.rr.skip_encrypted")));
 	const zoneRow = h("div", { class: "form-row" }, h("label", {}, t("editor.rr.zone")), zoneIn);
 	const hamRow = h("div", { class: "form-row" }, h("label", { for: hamTx.id }, hamTx, " ", t("editor.rr.ham_tx")));
+	// A TMR brand page (Capacity Plus, Connect Plus, XPT): no protocol the radio follows, but its sites' carriers are
+	// DMR channels it hears, so they can come in as those
+	const freqCh = h("input", { type: "checkbox", id: "rr-freqs", checked: true });
+	const freqRow = h("div", { class: "form-row", hidden: true }, h("label", { for: freqCh.id }, freqCh, " ", t("editor.rr.freqs")));
 	const preview = h("p", { class: "small" });
 	const sysBox = h("div", { class: "w2-rr-sys", hidden: true });
 	let parsed = null, system = null, sheet = null;
@@ -61,15 +73,24 @@ export function openRrImport(api, text = "", zoneName = "RadioReference") {
 		const line = (key, params, cls = "small") => h("p", { class: cls }, t(key, params));
 		const warn = (key, params) => line(key, params, "small notice");
 		const nac = sp.nacs > 1 ? t("editor.rr.sys.nac_sites", { n: sp.nacs }) : hex(sp.ccNac, 3);
+		const dmr = sp.proto === "dmrt";
 		sysBox.replaceChildren(
 			h("p", { class: "small" }, h("strong", {}, sp.name || "—"), sp.type ? ` · ${sp.type}` : ""),
-			line("editor.rr.sys.identity", { wacn: hex(sp.wacn, 5), sysid: hex(sp.sysid, 3), nac }),
+			dmr ? line("editor.rr.sys.dmr_identity", { cc: sp.colorCode == null ? t("editor.rr.sys.any") : sp.colorCode })
+				: sp.proto === "dmr" ? line("editor.rr.sys.brand_identity", { type: sp.type })
+					: line("editor.rr.sys.identity", { wacn: hex(sp.wacn, 5), sysid: hex(sp.sysid, 3), nac }),
 			line("editor.rr.sys.sites", p),
+			...(p.t3 ? [line("editor.rr.sys.t3_limits", { max: T3_CTRL, chans: T3_CHANS })] : []),
+			...(p.t3 && p.noLcn ? [line("editor.rr.sys.t3_lcn", { n: p.noLcn })] : []),
 			line("editor.rr.sys.talkgroups", p),
 			...(p.unmarked ? [warn("editor.rr.sys.unmarked", { n: p.unmarked })] : []),
 			...(!p.sites ? [warn("editor.rr.sys.no_sites")] : []),
 			...(!p.fits ? [warn("editor.rr.sys.too_big")] : []),
-			...(sp.phase2 || p.phase2 ? [warn("editor.rr.sys.phase2", { n: p.phase2 })] : []),
+			// What the radio can hear is the talkgroups' own mode (D FDMA, T TDMA), not the page's System Type
+			...(p.phase2 ? [warn("editor.rr.sys.phase2", { n: p.phase2 })] : []),
+			...(!p.phase2 && sp.phase2 && p.talkgroups ? [warn("editor.rr.sys.phase2_fdma", { n: p.talkgroups })] : []),
+			...(!p.phase2 && sp.phase2 && !p.talkgroups ? [line("editor.rr.sys.phase2_label", {}, "small notice")] : []),
+			...(dmr ? [line("editor.rr.sys.dmr_learn")] : []),
 			...(p.encrypted ? [line(skipEnc.checked ? "editor.rr.sys.encrypted_skip" : "editor.rr.sys.encrypted", { n: p.encrypted })] : []),
 			...(p.partial ? [line("editor.rr.sys.partial", { n: p.partial })] : []),
 			line("editor.rr.sys.listen", {}, "small muted"),
@@ -77,7 +98,7 @@ export function openRrImport(api, text = "", zoneName = "RadioReference") {
 	};
 	const update = () => {
 		parsed = system = sheet = null;
-		tgRow.hidden = encRow.hidden = sysBox.hidden = true;
+		tgRow.hidden = encRow.hidden = sysBox.hidden = tgNone.hidden = true;
 		zoneRow.hidden = hamRow.hidden = false;
 		if (!area.value.trim()) {
 			preview.textContent = t("editor.rr.nothing");
@@ -96,13 +117,16 @@ export function openRrImport(api, text = "", zoneName = "RadioReference") {
 		const sp = parseRrSystem(area.value);
 		if (sp) {
 			zoneRow.hidden = hamRow.hidden = true;
-			if (sp.proto !== "p25") {
+			const brand = sp.proto !== "p25" && sp.proto !== "dmrt";
+			const carriers = brand && sp.sites.some((s) => s.freqs.length);
+			freqRow.hidden = !carriers;
+			if (brand && !carriers) {
 				preview.textContent = t(`editor.rr.err.trunk_${sp.proto}`, { type: sp.type });
 				preview.className = "small ed-err";
 				return;
 			}
 			system = sp;
-			preview.textContent = t("editor.rr.sys.found");
+			preview.textContent = t(sp.proto === "dmrt" ? "editor.rr.sys.found_dmr" : carriers ? "editor.rr.sys.found_brand" : "editor.rr.sys.found");
 			preview.className = "small";
 			encRow.hidden = sysBox.hidden = false;
 			showSystem(sp);
@@ -110,10 +134,15 @@ export function openRrImport(api, text = "", zoneName = "RadioReference") {
 		}
 		try {
 			parsed = parseRr(area.value);
-			const p = previewRr(parsed, { skipDeprecated: skipDep.checked, skipEncrypted: skipEnc.checked });
 			tgRow.hidden = encRow.hidden = parsed.kind !== "tg";
+			if (parsed.kind === "tg" && !trunkPicked) trunkSel.value = String(pickTrunk(m, zoneIn.value));
+			// a P25 system's TDMA talkgroups aren't imported: the preview leaves them out, as the import does
+			const tr = parsed.kind === "tg" ? m.w2systems[Number(trunkSel.value)] : null;
+			const p = previewRr(parsed, { skipDeprecated: skipDep.checked, skipEncrypted: skipEnc.checked, skipPhase2: tr?.proto === "p25t" });
+			if (parsed.kind === "tg") tgNone.hidden = trunks.length > 0;
 			showTgCh();
-			preview.textContent = t(parsed.kind === "tg" ? "editor.rr.found_tg" : "editor.rr.found", p) +
+			preview.textContent = t(parsed.kind === "tg" ? "editor.rr.found_tg" : "editor.rr.found",
+				{ ...p, phase2: p.phase2 ? t("editor.rr.found_phase2", { n: p.phase2 }) : "" }) +
 				(parsed.kind === "conv" ? " " + parsed.sections.map((s) => s.name || zoneIn.value).filter((x, i, a) => a.indexOf(x) === i).join(", ") : "");
 			preview.className = "small";
 		} catch (e) {
@@ -143,8 +172,8 @@ export function openRrImport(api, text = "", zoneName = "RadioReference") {
 		sysBox,
 		h("div", { class: "form-grid" },
 			zoneRow,
-			check(perSection, "editor.rr.per_section"), check(skipDep, "editor.rr.skip_deprecated"), hamRow, encRow,
-			tgRow, tgChRow),
+			check(perSection, "editor.rr.per_section"), check(skipDep, "editor.rr.skip_deprecated"), hamRow, encRow, freqRow,
+			tgRow, tgChRow, tgNone),
 		h("p", { class: "small muted" }, t("editor.rr.tx_note")),
 	];
 	api.dialog(t("editor.rr.title"), body, t("editor.rr.import"), (close) => {
@@ -156,7 +185,9 @@ export function openRrImport(api, text = "", zoneName = "RadioReference") {
 				result = sheet
 					? importSheet(api.model, sheet, { zones: perSection.checked, zoneName: zoneIn.value.trim() || "Spreadsheet" })
 					: system
-					? importRrSystem(api.model, system, { skipDeprecated: skipDep.checked, skipEncrypted: skipEnc.checked, zones: perSection.checked })
+					? importRrSystem(api.model, system, {
+						skipDeprecated: skipDep.checked, skipEncrypted: skipEnc.checked, zones: perSection.checked, frequencies: freqCh.checked,
+					})
 					: importRr(api.model, parsed, {
 						skipDeprecated: skipDep.checked, hamTx: hamTx.checked, zones: perSection.checked, skipEncrypted: skipEnc.checked,
 						zoneName: zoneIn.value.trim() || "RadioReference", trunk: Number(trunkSel.value), tgChannels: tgCh.checked,
@@ -168,7 +199,9 @@ export function openRrImport(api, text = "", zoneName = "RadioReference") {
 			}
 		});
 		if (error) {
-			preview.textContent = t(`editor.rr.err.${error.code}`, { type: system?.type ?? "" });
+			// Why every row went (the notes), not just that none did
+			const notes = (error.params?.notes ?? []).map((x) => t(`editor.rr.note.${x.code}`, { n: x.n })).join(" ");
+			preview.textContent = t(`editor.rr.err.${error.code}`, { ...(error.params ?? {}), type: system?.type ?? "" }) + (notes ? " " + notes : "");
 			preview.className = "small ed-err";
 			return;
 		}

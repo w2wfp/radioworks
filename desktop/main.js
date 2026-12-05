@@ -12,6 +12,7 @@ const path = require("node:path");
 
 const ROOT = path.join(__dirname, "app");
 const APP = "W2WFP RadioWorks CPS";
+const MAC = process.platform === "darwin";
 const APP_CSS = `
 .site-header, .site-footer, .beta-links { display: none !important; }
 main#main { padding-top: 12px !important; }
@@ -65,19 +66,29 @@ function choose(win, title, items, label) {
 	return pick < items.length ? items[pick].id : "";
 }
 
+// The session outlives the window: macOS keeps the program after the last window closes and the Dock makes a new one on
+// the same session, so the handlers go on it once. A second copy of them answers the one callback Chromium allows
+// twice and it throws "One-time callback was called more than once" (the Mac's crash). Which window is asked on the
+// spot, because the one they were made with is gone by then.
+let wired = null;
 function devices(win) {
 	const s = win.webContents.session;
+	if (wired === s) return;
+	wired = s;
+	const here = () => BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0] || null;
 	s.setPermissionCheckHandler((wc, permission) => ["serial", "usb", "hid"].includes(permission));
 	s.setDevicePermissionHandler((d) => ["serial", "usb", "hid"].includes(d.deviceType));
 	s.on("select-serial-port", (event, ports, wc, callback) => {
 		event.preventDefault();
-		callback(choose(win, "Serial port", ports.map((p) => ({ ...p, id: p.portId })),
-			(p) => `${p.displayName || p.portName || "Port"}${p.portName && p.displayName ? ` (${p.portName})` : ""}`));
+		const w = here();
+		callback(w ? choose(w, "Serial port", ports.map((p) => ({ ...p, id: p.portId })),
+			(p) => `${p.displayName || p.portName || "Port"}${p.portName && p.displayName ? ` (${p.portName})` : ""}`) : "");
 	});
 	s.on("select-usb-device", (event, details, callback) => {
 		event.preventDefault();
-		callback(choose(win, "USB device", details.deviceList.map((d) => ({ ...d, id: d.deviceId })),
-			(d) => d.productName || `USB ${d.vendorId.toString(16)}:${d.productId.toString(16)}`));
+		const w = here();
+		callback(w ? choose(w, "USB device", details.deviceList.map((d) => ({ ...d, id: d.deviceId })),
+			(d) => d.productName || `USB ${d.vendorId.toString(16)}:${d.productId.toString(16)}`) : "");
 	});
 	s.on("select-hid-device", (event, details, callback) => {
 		event.preventDefault();
@@ -85,8 +96,8 @@ function devices(win) {
 	});
 }
 
-async function main() {
-	const origin = await serve();
+// The program's window: one at a time, made again when macOS reopens the program from the Dock
+function createWindow(origin) {
 	const win = new BrowserWindow({
 		width: 1360, height: 900, title: APP, autoHideMenuBar: false, backgroundColor: "#f6f6f4",
 		icon: path.join(__dirname, "icon.png"),
@@ -112,8 +123,14 @@ async function main() {
 	});
 	const go = (p) => win.loadURL(origin + p);
 	Menu.setApplicationMenu(Menu.buildFromTemplate([
+		...(MAC ? [{ role: "appMenu" }] : []),	// macOS's own menu: About, Settings, Quit
 		{ label: "File", submenu: [{ label: "Codeplug Editor", accelerator: "CmdOrCtrl+E", click: () => go("/codeplug/index.html") },
 			{ label: "Install Firmware", click: () => go("/flash/index.html") }, { type: "separator" }, { role: "quit" }] },
+		// macOS sends the editing keys through the menu bar: Cmd C, V, X, A and Z reach the window as menu commands, so
+		// without this menu a Mac has no copy or paste at all. A text field's own right-click menu has the same items
+		{ label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" },
+			{ role: "paste" }, ...(MAC ? [{ role: "pasteAndMatchStyle" }] : []), { role: "delete" }, { type: "separator" },
+			{ role: "selectAll" }] },
 		{ label: "View", submenu: [{ role: "reload" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" },
 			{ type: "separator" }, { role: "togglefullscreen" }, { role: "toggleDevTools" }] },
 		{ label: "Help", submenu: [{ label: "Manual", click: () => go("/docs/index.html") },
@@ -126,7 +143,19 @@ async function main() {
 					"Kenwood product name, used only to describe the workflow.\n\nHelp > License and Credits has the full notices." }) }] },
 	]));
 	go("/codeplug/index.html");
+	return win;
 }
 
-app.whenReady().then(main);
-app.on("window-all-closed", () => app.quit());
+let origin = "";
+
+app.whenReady().then(async () => {
+	origin = await serve();
+	createWindow(origin);
+});
+// macOS keeps the program and its menu bar after the last window closes; the Dock icon opens a new window
+app.on("window-all-closed", () => {
+	if (!MAC) app.quit();
+});
+app.on("activate", () => {
+	if (MAC && origin && !BrowserWindow.getAllWindows().length) createWindow(origin);
+});

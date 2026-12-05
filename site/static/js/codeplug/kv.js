@@ -46,9 +46,22 @@ export const KEYS = [
 	// W2WFP audio (w2wfp.md 36)
 	{ name: "micSens", key: 0x802D, type: "enum", size: 1, min: 0, max: 2 },
 	{ name: "micGain", key: 0x802E, type: "uint", size: 1, min: 0, max: 10 },
+	// W2WFP (w2wfp.md 36.4): a mode's own Mic gain; not set, the radio's Mic gain is what that mode sends
+	{ name: "micGainFm", key: 0x803F, type: "uint", size: 1, min: 0, max: 10 },
+	{ name: "micGainDmr", key: 0x8040, type: "uint", size: 1, min: 0, max: 10 },
+	{ name: "micGainNxdn", key: 0x8041, type: "uint", size: 1, min: 0, max: 10 },
+	{ name: "micGainP25", key: 0x8042, type: "uint", size: 1, min: 0, max: 10 },
 	{ name: "rxSens", key: 0x802F, type: "enum", size: 1, min: 0, max: 3 },
 	{ name: "eqRx", key: 0x8030, type: "enum", size: 1, min: 0, max: 5 },
 	{ name: "eqTx", key: 0x8031, type: "enum", size: 1, min: 0, max: 5 },
+	// W2WFP MDC-1200 (mdc1200.md): the radio's own unit ID; a channel's mode and own ID are channel records, model.js
+	{ name: "mdcId", key: 0x803C, type: "uint", size: 2, min: 0, max: 65535 },
+	// W2WFP MDC-1200 (mdc1200.md 2): the sidetone, a short beep after the release burst; off when absent
+	{ name: "mdcSidetone", key: 0x8047, type: "enum", size: 1, min: 0, max: 1 },
+	// W2WFP paging (paging.md 3): the gap between a page's tones, the silence before its first tone, and its sidetone
+	{ name: "pagerGap", key: 0x8048, type: "uint", size: 2, min: 0, max: 2000 },
+	{ name: "pagerDelay", key: 0x8049, type: "uint", size: 2, min: 0, max: 2000 },
+	{ name: "pagerSidetone", key: 0x804A, type: "enum", size: 1, min: 0, max: 1 },
 	// Retired (update 19): the NXDN FM path test (w2wfp.md 14). Read as absent, deleted on the next write
 	{ name: "nxdnFm", key: 0x800C, type: "enum", size: 1, min: 0, max: 7, retired: true },
 	{ name: "nxdnFmAmp", key: 0x800D, type: "uint", size: 2, min: 0, max: 8000, retired: true },

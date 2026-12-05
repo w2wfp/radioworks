@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-# W2WFP build (docs/spec/w2wfp.md): the DM-32UV firmware image and the W2WFP CPS (Windows program), on GitHub's own
-# runners. Run it from the Actions tab (Run workflow), or push to the w2wfp branch. The image and the CPS are the
-# run's artifacts (Summary > Artifacts). The site the CPS wraps is built on Linux and handed to the Windows job as a
-# temporary artifact, deleted once the CPS has it.
+# W2WFP build (docs/spec/w2wfp.md): the DM-32UV firmware image and the W2WFP CPS for Windows and macOS, on GitHub's
+# own runners. Run it from the Actions tab (Run workflow), or push to the w2wfp branch. The image and both programs are
+# the run's artifacts (Summary > Artifacts), and a version tag (v1.6.0) publishes a release with all of them. A run that
+# isn't a tag refreshes the "Test build" pre-release, so there is always a copy to download for QA. The site the CPS
+# wraps is built on Linux and handed to the two desktop jobs as a temporary artifact, deleted once they have it.
 #
 # The C-SKY compiler: the public CI image upstream publishes (platform/hrc7000/platform.toml [toolchain] image). If it
 # can't be pulled, the compiler is built from source once (about 45 minutes) and cached for later runs.
@@ -115,9 +116,6 @@ jobs:
     name: W2WFP CPS (Windows program)
     runs-on: windows-latest
     needs: site   # the site built on Linux (site/build.py isn't made for Windows)
-    permissions:
-      contents: read
-      actions: write   # to delete the site hand-off artifact
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -128,10 +126,6 @@ jobs:
         with:
           name: w2wfp-cps-site
           path: desktop/app
-      - name: Delete the site hand-off (not a download of its own)
-        uses: geekyeggo/delete-artifact@v5
-        with:
-          name: w2wfp-cps-site
       - name: Check the site is there
         shell: bash
         run: |
@@ -158,12 +152,67 @@ jobs:
           if-no-files-found: error
           retention-days: 1   # the largest artifact; a release keeps its own copy
 
+  desktop-mac:
+    name: W2WFP CPS (macOS program)
+    # macos-15 is the arm64 Mac (macos-14 was retired on 2 November 2026); one machine builds both .dmg files
+    # because electron-builder only downloads the matching Electron for each chip
+    runs-on: macos-15
+    needs: site
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: The site, from the site job
+        uses: actions/download-artifact@v4
+        with:
+          name: w2wfp-cps-site
+          path: desktop/app
+      - name: Check the site is there
+        run: |
+          test -f desktop/app/codeplug/index.html
+          cp LICENSE desktop/LICENSE.txt
+          cp NOTICE.md desktop/NOTICE.md
+      - name: The CPS's version is the tag's
+        if: startsWith(github.ref, 'refs/tags/v')
+        working-directory: desktop
+        run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
+      # One .dmg per chip: arm64 for Apple silicon, x64 for Intel. Ad-hoc signed (mac.identity "-" in package.json), so
+      # no Apple Developer account is needed: macOS asks once, "unidentified developer", and right-click > Open goes on
+      - name: Build the two .dmg files
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          npm install --no-audit --no-fund
+          npm run dist:mac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: w2wfp-cps-macos
+          path: desktop/dist/*.dmg
+          if-no-files-found: error
+          retention-days: 1
+
+  # The site hand-off served both desktop jobs; it goes once they are done, whatever happened to either of them
+  desktop-cleanup:
+    name: Clean up the site hand-off
+    if: always()
+    runs-on: ubuntu-24.04
+    needs: [desktop, desktop-mac]
+    permissions:
+      actions: write
+    steps:
+      - uses: geekyeggo/delete-artifact@v5
+        with:
+          name: w2wfp-cps-site
+          failOnError: false
+
   # A version tag (v1.0.0) publishes a release: the firmware and the CPS, where the CPS's Update and people look
   release:
     name: Release
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
-    needs: [firmware, desktop]
+    needs: [firmware, desktop, desktop-mac]
     permissions:
       contents: write
     steps:
@@ -175,14 +224,31 @@ jobs:
         with:
           name: w2wfp-cps-windows
           path: cps
+      - uses: actions/download-artifact@v4
+        with:
+          name: w2wfp-cps-macos
+          path: cps-mac
       - name: Name the firmware
         run: cp fw/rfoundry_dm32.bin radioworks_dm32.bin
       - uses: softprops/action-gh-release@v2
         with:
           name: RadioWorks ${{ github.ref_name }}
+          body: |
+            Windows and macOS programs, and the DM-32UV firmware image.
+
+            - **`W2WFP-RadioWorks-CPS-Setup-*.exe`** — Windows: installs the CPS, with a desktop shortcut.
+            - **`W2WFP-RadioWorks-CPS-Portable-*.exe`** — Windows: runs without installing.
+            - **`W2WFP-RadioWorks-CPS-*-arm64.dmg`** — macOS on Apple silicon.
+            - **`W2WFP-RadioWorks-CPS-*-x64.dmg`** — macOS on Intel.
+            - **`radioworks_dm32.bin`** — the firmware on its own, for anyone who flashes without the CPS.
+
+            The programs carry this release's firmware: the CPS's Flash screen installs it. The Mac apps are not signed
+            with an Apple Developer ID: the first time, right-click the app and choose Open (or run
+            `xattr -cr "/Applications/W2WFP RadioWorks CPS.app"`).
           files: |
             radioworks_dm32.bin
             cps/*.exe
+            cps-mac/*.dmg
           generate_release_notes: true
 
   pages:
@@ -199,3 +265,51 @@ jobs:
     steps:
       - id: deploy
         uses: actions/deploy-pages@v4
+
+  # Testing: one permanent place to download what a run built. The per-job artifacts above are kept a day and live under
+  # the run's Summary, which is easy to miss; this refreshes a "Test build" pre-release (Releases, right of the repo)
+  # with the firmware and both CPS programs, so the newest build is always one link. Version tags keep their own release
+  test-build:
+    name: Test build downloads
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/'))
+    runs-on: ubuntu-24.04
+    needs: [firmware, desktop, desktop-mac]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: w2wfp-dm32-firmware
+          path: products
+      - uses: actions/download-artifact@v4
+        with:
+          name: w2wfp-cps-windows
+          path: products
+      - uses: actions/download-artifact@v4
+        with:
+          name: w2wfp-cps-macos
+          path: products
+      - name: Name the firmware as the releases do
+        run: mv products/rfoundry_dm32.bin products/radioworks_dm32.bin
+      - name: What is in this build
+        run: ls -l products
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: test-build
+          name: Test build
+          prerelease: true
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          body: |
+            Built from `${{ github.ref_name }}` at `${{ github.sha }}`.
+
+            - **`W2WFP-RadioWorks-CPS-*.exe`** — Windows: Setup or Portable. The program carries
+              this build's firmware; its Flash screen installs it.
+            - **`W2WFP-RadioWorks-CPS-*.dmg`** — macOS: pick the file for your Mac's chip
+              (`arm64` for Apple silicon, `x64` for Intel), drag it to Applications, then
+              right-click → Open the first time.
+            - **`radioworks_dm32.bin`** — the DM-32UV firmware image on its own, to flash without the program.
+
+            The newest run replaces these files. Each run also keeps its own copy under
+            Actions → the run → Summary → Artifacts for a day.
+          files: products/*

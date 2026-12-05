@@ -5,7 +5,7 @@
 
 [Guide home](README.md) · Back: [NXDN](06-nxdn.md) · Next: [Screens and keys](08-screens-and-keys.md)
 
-RadioWorks scans the way a Kenwood does: a zone scan, or a named **scan list** with **priority channels**.
+RadioWorks scans the way commercial radios do: a zone scan, or a named **scan list** with **priority channels**.
 
 ## Start and stop
 
@@ -75,7 +75,7 @@ and the zone's own channels.
 ## Scanning a P25 trunked zone
 
 A trunked radio can't leave its control channel to check other channels. So when you scan on a P25 trunked channel,
-RadioWorks does what a Kenwood or Harris trunked radio does:
+RadioWorks does what a Harris or other professional trunked radio does:
 
 - It **stays on the control channel** and follows every talkgroup in the zone (or the zone's scan list) that belongs to
   the same system.

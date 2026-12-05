@@ -12,7 +12,7 @@ import {
 import { decodeArea, getKey, getRecord, sameRecord, recordValid, putKeys, keyValid, KEYS, RECORD_KEYS } from "./kv.js";
 
 export const LIMITS = {
-	channels: 1024, zones: 68, zoneChannels: 80, contacts: 1024, rxLists: 76, rxListContacts: 32,
+	channels: 1024, zones: 68, zoneChannels: 100, contacts: 1024, rxLists: 76, rxListContacts: 32,
 	dtmfContacts: 63, aprs: 8, name: 16, radioName: 8, bootText: 16, aprsName: 8, aprsComment: 23, dtmfCode: 16,
 };
 
@@ -75,6 +75,12 @@ export const ZONE_BITMAP = EE + 0x8010;
 export const ZONE_DATA = EE + 0x8030;
 export const ZONE_LAYOUT = EE + 0x806F;
 export const ZONE_RECORD = 0xB0;
+// A zone's channels past the stock record (80; 16 in the older layout): 20 more a slot, 40 bytes then spare. Only this
+// CPS and the firmware know them, so another tool still reads the zone and its first 80 channels
+// (open-firmware-cps.md 7.2)
+export const ZONE_EXT = EE + 0xAF00;
+export const ZONE_EXT_CH = 20;
+export const ZONE_EXT_SIZE = 48;
 export const CONTACTS = FL + 0x87620;
 export const CONTACT_SIZE = 24;
 export const LIST_COUNTS = FL + 0x8D620;
@@ -124,6 +130,7 @@ export function decodeChannel(r) {
 		noBeep: (l1 & 0x40) !== 0,
 		noEco: (l1 & 0x20) !== 0,
 		dmo: (l1 & 0x04) !== 0,
+		groupScan: (r[0x31] & 0x01) !== 0,	// W2WFP: Group ID scan, hear every group (open-firmware-cps.md 7.3.3)
 		roam: (l1 & 0x01) !== 0,
 		aliasTs1: f1 & 0x03,
 		aliasTs2: (f1 >> 2) & 0x03,
@@ -153,7 +160,7 @@ export function encodeChannel(c, r) {
 		(c.zoneSkip ? 0x20 : 0) | (c.vox ? 0x40 : 0);
 	r[0x37] = clamp(c.squelch, 0, 21);
 	r[0x2C] = (r[0x2C] & 0xF0) | (c.colorCode & 0x0F);
-	r[0x31] = (r[0x31] & ~0x40) | (c.timeslot === 2 ? 0x40 : 0);
+	r[0x31] = (r[0x31] & ~0x41) | (c.timeslot === 2 ? 0x40 : 0) | (c.groupScan ? 0x01 : 0);
 	put16(r, 0x2E, c.contact || 0);
 	r[0x2B] = clamp(c.rxList || 0, 0, 255);
 	r[0x2D] = clamp(c.aprs || 0, 0, 255);
@@ -193,21 +200,39 @@ export function zoneLayout(b) {
 	return b[ZONE_LAYOUT] <= 0x04 ? 80 : 16;
 }
 
-export function decodeZone(r, per) {
+export function decodeZone(r, per, ext) {
 	const out = { name: getName(r, 0, 16), channels: [] };
-	for (let i = 0; i < per; i++) {
+	let i = 0;
+	for (; i < per; i++) {
 		const n = u16(r, 16 + 2 * i);
 		if (n === 0) break;
 		out.channels.push(n);
 	}
+	// A stock record with no 0 in it is full: the zone's channels past it are in the extension
+	if (i === per && ext) {
+		for (let k = 0; k < ZONE_EXT_CH; k++) {
+			const n = u16(ext, 2 * k);
+			if (n === 0) break;
+			out.channels.push(n);
+		}
+	}
 	return out;
 }
 
-// The 80-channel layout: name, channel numbers, zeros after the last
-export function encodeZone(z, r) {
-	r.fill(0, 0, ZONE_RECORD);
+// A zone record: name, channel numbers, zeros after the last. The record's own length says which layout it is (0xB0
+// holds 80 channels, 0x30 holds 16), so nothing is written past the record
+const zoneCapacity = (r) => Math.min(80, Math.floor((r.length - 16) / 2));
+
+export function encodeZone(z, r, ext) {
+	r.fill(0, 0, r.length);
 	putName(r, 0, 16, z.name);
-	z.channels.slice(0, 80).forEach((n, i) => put16(r, 16 + 2 * i, n));
+	const per = zoneCapacity(r);
+	z.channels.slice(0, per).forEach((n, i) => put16(r, 16 + 2 * i, n));
+	// The tail, zeroed when the zone has none: a zone written shorter must not read back the last one's channels
+	if (ext) {
+		ext.fill(0, 0, 2 * ZONE_EXT_CH);
+		z.channels.slice(per, per + ZONE_EXT_CH).forEach((n, i) => put16(ext, 2 * i, n));
+	}
 	return r;
 }
 

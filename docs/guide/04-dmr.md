@@ -16,7 +16,7 @@ DMR is where most people get stuck, because every brand handles **who you hear**
 | **Timeslot (TS)** | 1 or 2. A DMR repeater carries two conversations at once, one on each slot |
 | **Talkgroup (TG)** | A "room" on the network. TG 91, TG 3100, TG 9 and so on |
 | **TX contact** | The talkgroup (or person) this channel talks to when you press PTT. The CPS calls it **Selcall on PTT (TX contact)** |
-| **RX group list** | Extra talkgroups this channel listens to. In the CPS it is **Group ID Scan** on the system, or the channel's own RX group list |
+| **RX group list** | Extra talkgroups this channel listens to. **Group ID scan** (on the channel) hears every group instead |
 | **DMR ID** | Your radio's ID number from RadioID.net. Set it on the Radio tab |
 
 ## Who you hear
@@ -26,7 +26,7 @@ This is the most important part of this page.
 A DMR channel **plays** a call when any of these is true:
 
 1. The call is on the channel's **TX contact** talkgroup.
-2. The call's talkgroup is in the channel's **RX group list**.
+2. The call's talkgroup is in the channel's **RX group list**, or the channel has **Group ID scan** on (then every group on the frequency plays and the list isn't used).
 3. The call is an **all call**.
 4. The call is a **private call to your DMR ID**.
 5. The call is a **reply** to you, during the reply window after you talk.
@@ -34,7 +34,7 @@ A DMR channel **plays** a call when any of these is true:
 
 Anything else shows on the screen as **"Other TG: not played"**, and the channel counts as busy.
 
-**There is no extra "enable" step.** On some Motorola and Kenwood radios you must turn on a setting before a channel
+**There is no extra "enable" step.** On some Motorola and other commercial radios you must turn on a setting before a channel
 hears its own talkgroup. On RadioWorks, setting the TX contact is enough: the channel always hears the talkgroup it
 talks to.
 
@@ -69,15 +69,17 @@ You have five talkgroups that all use 452.525 MHz, and you want to **hear all fi
 on.
 
 1. Make one channel per talkgroup, each with its own TX contact. Same frequency, same color code and slot.
-2. On the system, set **Group ID Scan** to a list with all five talkgroups. (Click **New list from this system's
-   talkgroups** to make it in one step.)
+2. On each of the five channels, tick **Group ID scan (hear every group)** in its dialog. The channel's **RX Group
+   List** picker grays out: it hears every group anyway, so there is no list to choose. (A list of the five works too,
+   if you'd rather hear only those.)
 3. Write.
 
-Now every one of the five channels hears all five talkgroups. When you press PTT, you talk on the channel's own
-talkgroup. If you just heard someone on another of the five, PTT answers them during the reply window.
+Now every one of the five channels hears all five talkgroups, with no MONITOR key needed. When you press PTT, you talk
+on the channel's own talkgroup. If you just heard someone on another of the five, PTT answers them during the reply
+window.
 
-> Without the RX group list, each channel hears only its own talkgroup. That is the most common reason for "I can't
-> hear the other talkgroups".
+> Without Group ID scan or an RX group list, each channel hears only its own talkgroup. That is the most common reason
+> for "I can't hear the other talkgroups".
 
 ## Digital monitor
 

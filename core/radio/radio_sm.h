@@ -13,6 +13,12 @@
 #include "radio/morse.h"
 #include "radio/radio_cwid.h"
 #include "radio/beep.h"	// beep_seg_t
+#if CONFIG_PAGER
+#include "radio/pager.h"	// PAGER_STEPS_MAX
+#if CONFIG_MDC
+#include "mdc/mdc1200.h"	// mdc_gen_t, the burst a transmission keys
+#endif
+#endif
 #include "radio/sigtone.h"	// SIG_STEPS
 #if CONFIG_APRS
 #include "aprs/aprs.h"
@@ -173,6 +179,7 @@ typedef enum {
 	RREQ_BEEP,		// arg: beep_t, arg2: delay in ms (0 = now)
 	RREQ_TONE_BURST,	// arg: 1 on, 0 off; arg2: the burst's longest time in ms (0 = until off or the TX time-out)
 	RREQ_TONE_BURST_KEY,	// arg: 1 down, 0 up; at least RADIO_BURST_MIN_MS
+	RREQ_PAGE,		// W2WFP a page to send (radio/pager.h): arg and arg2 the tones, each Hz in bits 31:16 and ms in 15:0
 	RREQ_SETTINGS,		// radio_task.c: the pending settings were copied with radio_sm_set_settings
 	RREQ_POWER_OFF,		// switching off: ARS deregistration (radio_power_off_busy until done); arg 1 = canceled
 	RREQ_RELOAD,		// the settings' preferences changed: read them again (codeplug changes are noticed alone)
@@ -311,6 +318,8 @@ typedef struct {
 	uint8_t ptt_gate;
 	uint32_t ptt_gate_ms;
 	uint16_t ptt_delay_ms;		// the codeplug's PTT hold delay (CODEPLUG_KEY_W2_PTT_DELAY), 0 = none
+	bool press_toned;		// W2WFP: the press tone already played on the speaker before this key-up (ptt_down then leaves it
+					// alone: a board that closes the speaker's PCM route while it transmits can't play it again)
 	uint8_t w2_fm_mode;		// NXDN 4800 transmit through the FM path (CODEPLUG_KEY_W2_NXDN_FM)
 	uint16_t w2_fm_amp;		// its outer symbol's PCM (CODEPLUG_KEY_W2_NXDN_FM_AMP), 0 = default
 	bool w2_fm_tx;			// such a transmission runs
@@ -339,6 +348,7 @@ typedef struct {
 #endif
 #if CONFIG_BCAST_FM
 	bool bcast_on;			// the broadcast receiver is powered (radio_bcast.h)
+	bool bcast_missing;		// it didn't answer: the band is heard on the channel receiver from then on (bcast_tune)
 	int8_t bcast_audio_out;		// last board.bcast audio / volume sent, -1 = not yet
 	int8_t bcast_volume_out;
 #endif
@@ -455,11 +465,30 @@ typedef struct {
 	bool burst_keyed;		// the 1750 Hz burst keyed the transmitter (not PTT)
 	uint32_t burst_end_ms;		// the burst ends by itself at this time (RREQ_TONE_BURST arg2), 0 = no limit
 	uint32_t roger_ms;		// start of the roger beep's current step (the end tone's, sigtone.h), 0 = none
+#if CONFIG_PAGER
+	bool page_on;			// W2WFP a page is going out: its tones are keyed one after the other
+	bool page_keyed;		// the page keyed the transmitter (not PTT)
+	uint8_t page_n, page_step;	// its tones, and the one sounding
+	beep_seg_t page_seg[PAGER_STEPS_MAX];
+	uint32_t page_at_ms;		// when the sounding tone started
+	uint16_t page_gap_ms;		// the silence between its tones (key 0x8048; paging.md 3)
+	uint16_t page_delay_ms;		// the silence before the first (0x8049)
+	uint8_t page_sidetone;		// play the page through the speaker as it goes out (0x804A)
+#endif
 #if CONFIG_SIG_TONES
 	uint8_t roger_n, roger_i;	// its steps and the one sounding
 	bool roger_lead;		// the tone running is the start tone on air (PTT is down): it ends with the microphone live
 	beep_seg_t roger_seg[SIG_STEPS];
 #endif
+#endif
+#if CONFIG_MDC
+	uint16_t mdc_id;		// W2WFP the radio's MDC-1200 unit ID (key 0x803C), 0 = none: every burst carries it
+	uint8_t mdc_mode;		// the channel's burst: 0 off, 1 on PTT press, 2 on release, 3 both (0x803D)
+	uint8_t mdc_tx;			// 0 none, 1 the press burst playing, 2 the release one
+	bool mdc_rel_done;		// the release burst has gone out for this transmission
+	bool mdc_skip;			// a page's own tones hold the start: no burst under them
+	uint8_t mdc_sidetone;		// a short beep after the release burst (key 0x8047; mdc1200.md 2)
+	mdc_gen_t mdc_gen;		// the burst being played (mdc/mdc1200.h)
 #endif
 #if CONFIG_DTMF
 	bool dtmf_held;			// the key of the digit sounding (view.dtmf) is still down

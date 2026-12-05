@@ -4417,14 +4417,19 @@ static void test_sig_fm(void)
 	CHECK(sm.view.state == RS_TX && !sm.roger_lead);
 	req(RREQ_PTT, 0);
 
-	// The start of transmission tone on the speaker
+	// The start of transmission tone on the speaker: it plays as PTT goes down, before the radio keys (the speaker's
+	// copy after keying is the board's to cut, and the DM-32 closes its PCM route while it transmits), and the radio
+	// keys when it is over
 	start();
 	settings(set_sig_begin_local);
 	beep_get_stats(&b0);
 	req(RREQ_PTT, 1);
 	run(50);
 	beep_get_stats(&b1);
-	CHECK(sm.view.state == RS_TX && b1.played == b0.played + 1);
+	CHECK(sm.view.state != RS_TX && b1.played == b0.played + 1);
+	run(300);
+	beep_get_stats(&b1);
+	CHECK(sm.view.state == RS_TX && b1.played == b0.played + 1);	// once, not again after keying
 	req(RREQ_PTT, 0);
 	run(100);
 	// A board with a sidetone: speaker + air is the tone on air with the sidetone on, no beep and no wait, and the
@@ -4466,7 +4471,9 @@ static void test_sig_fm(void)
 	req(RREQ_PTT, 1);
 	run(50);
 	beep_get_stats(&b1);
-	CHECK(sm.view.state == RS_TX && b1.played == b0.played + 1);
+	CHECK(b1.played == b0.played + 1);
+	run(300);
+	CHECK(sm.view.state == RS_TX);
 	req(RREQ_PTT, 0);
 	run(100);
 	board.caps = caps;

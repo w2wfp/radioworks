@@ -51,11 +51,13 @@ areas and says nothing about menus, screens or keys: the UI is designed in `docs
 | Capability | Switch | Spec |
 |---|---|---|
 | Codeplug programming with qdmr (open-firmware CPS) and the Codeplug Editor | `CPS_OPENFW`, `CPS_FAST` | [cps-protocol.md](cps-protocol.md), [cps-fast.md](cps-fast.md) |
+| DMR Tier III trunked following (TSCC hunt, grants, registration with `CONFIG_DMR_TRUNK_TX`) | `DMR` | [dmr-trunking.md](dmr-trunking.md) |
 | Firmware update and backup from the web installer or `rfoundry` | `STUB_ENTRY` | [../user/02-installing.md](../user/02-installing.md) |
 | Debug link, crash log and report, watchdog | `DEBUGLINK`, `CRASH_LOG`, `WATCHDOG` | [debuglink.md](debuglink.md), [crash-log.md](crash-log.md), [watchdog.md](watchdog.md) |
 
 ## Not built
 
-- Trunking (Capacity Plus, Connect Plus, Tier III): not built.
+- Capacity Plus and Linked Capacity Plus: the follower engine is written and host-tested ([dmr-capacity-plus.md](dmr-capacity-plus.md)), but no codeplug record stores its repeater pool and the radio core does not start it yet, so a radio cannot follow a site from a codeplug.
+- Connect Plus: not built.
 - Encryption beyond Basic Privacy (ARC4, AES).
 - DTMF decode and stored DTMF codes ([radio-features.md](radio-features.md)).

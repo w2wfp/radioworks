@@ -279,6 +279,10 @@ void ui_draw_incoming_call(const radio_view_t *v, const ui_state_t *s, const cha
 #endif
 // Received emergency: full screen, the caller, how to acknowledge
 void ui_draw_emergency(const radio_view_t *v, const ui_state_t *s, uint32_t id, const char *name);
+// W2WFP (paging.md 5): the page heard. The whole screen flashes red and white every 400 ms whatever the theme, the
+// words on it carry it on a one bit panel too: the pager's name, its tones, and how long is left
+void ui_draw_pager(const radio_view_t *v, const ui_state_t *s, const char *name, uint16_t a_hz, uint16_t b_hz,
+		   uint32_t left_ms);
 // W2WFP (w2wfp.md 32): the channel's title as Home shows it: in a trunked talk group scan, the scan's channel of the
 // group heard while it is heard, else the channel's name
 const char *ui_title(const radio_view_t *v);

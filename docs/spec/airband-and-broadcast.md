@@ -59,7 +59,7 @@ channel; the channel form also grays the TX timeout, VOX and the tone burst. The
 | Squelch | in AM the board's `status()` gives `noise` on the FM noise scale (larger = weaker) from the reading that tells a carrier from an empty channel in AM, so the levels and hysteresis are the FM ones (3.3). `view.noise` holds that value in AM. Scan uses the same value |
 | Sub-audio | ignored in AM (`tone_needed()` is false, the tone counts as heard) |
 | Steps | `radio_req_vfo_step_size()` (RREQ_VFO_STEP_SIZE, stored in `settings_t.vfo_step_hz`; 0 is auto, the default: 25 kHz at width 25K or in AM, else `RADIO_VFO_STEP_HZ`, recomputed on every view change, with `view.vfo_step_auto` set; Settings › Talk › VFO step); 8333 means the exact 8.33 kHz grid (n x 25/3 kHz, `radio_am_step()` snaps and steps without drift); 25 kHz is a plain step |
-| Band table | the board lists the air band as an RX-only band ({108000000, 136000000, false} after the VHF TX band) |
+| Band table | the board lists the air band as an RX-only band ({108000000, 137000000, false}, `RADIO_AM_LO_HZ` to `RADIO_AM_HI_HZ`, after the VHF TX band). It overlaps the TX band's start, where the core refuses to transmit anyway |
 | Saving | the channel editor makes a copy whose RX lands in an RX-only band of the table (New from current, a typed RX) RX only, and FM in a listen band (the air band on a radio with AM receive, the broadcast receiver's range), so it saves as is; a DMR copy in a listen band is refused ("Receive only band: set FM"). In another receive-only band a DMR copy stays DMR, RX only ([ui.md](ui.md) 2.1). The codeplug stores a listen band's channel as an FM channel |
 | Mode tile | DMR is refused: "AM only in the air band" |
 | Screen | "AM" in place of "FM" for the mode on Home, in the strip, on the mode tile and in the channel list, and in dual watch for each pane on its own (the pane, the strip for the selected one, "AM signal", the picker). Home's chips are "Air Band AM" and the squelch level (no tone, width or power). PTT shows "Air band: receive only" |
@@ -81,12 +81,18 @@ On an FD6818 (`fd6818_set_am`, `fd6818_am_status`, `fd6818_am_noise`):
 |---|---|---|
 | 0x43 receive filter | `FD6818_BW_AM` = 0x0048, the narrowest (about 1.7 kHz) | 0x3028 / 0x4008 or the board's |
 | 0x47 AF output | 0x6740, type 7 (AM) | 0x0140, type 1 (FM) |
+| 0x48 AF gain | 0x31ED, the radio's air band level (0x31E0 \| 13) | its value before AM, written back |
 | 0x13 receiver gain | a gain loop: 0x03FF (full gain) at each tune, then stepped through a 42-entry table to keep a signal's 0x67 reading just under 142 (down one step at 1-9 dB over, down at once by the excess less 8 dB at 10 dB or more; up one step per reading after 30 readings without a cut or a reading within 6 dB) | the board's FM word, written back when AM ends |
 | 0x4A | 0x5450 | its value before AM, written back |
 | Squelch value | 0x65 bits 7:0 (noise_sq, 1 dB/step) + an offset that puts level 1 at the chip's own noise_sq_th_in, 0x4F bits 6:0 as the board's tables set it (`fd6818_am_noise_offset`: 64 - th_in; 17 with 0x4F = 0x302F); each level 3 dB lower | 0x65 bits 7:0 + 25 |
 
 The gain loop runs at the core's status poll (`RADIO_POLL_MS`). These are the air band settings an FD6818 radio's own
 firmware uses (its hardware page has them); the loop's tick there isn't known. `rx()` and `set_mode()` end AM.
+
+The second FD6818 set-up (the newer DM-32 RF section, `hardware-dm32.md` 8.10) does **not** take AM: `rx_am` refuses it
+there (`rx_tune`'s `rf_b`), so an air band channel on such a radio is FM receive, as it was before 1.8.0. 1.8.0 took AM
+there on the strength of that section's FM word in 0x47 being 0x0140, without a signal ever being heard through it, and
+a user's air band went silent; the refusal is back until AM is heard on one of those radios.
 
 Why the squelch stays on noise_sq: the chip's own squelch (programming guide, squelch section) needs both RSSI 0x67 over
 0x78 and noise_sq under 0x4F. In AM the gain loop holds 0x67 near its target whether or not a signal is there, so only
@@ -101,7 +107,8 @@ noise_sq tells them apart: on the bench it read 59 to 72 on empty channels and f
 Broadcast FM is wideband FM (about 200 kHz) on a separate chip, so it is a separate receiver (`hal_bcast.h`,
 `board.bcast`, `CAP_BCAST_FM`), not a channel mode. As with the air band, nothing is stored: **an FM channel or the
 VFO tuned inside the broadcast receiver's range** (`board.bcast->lo_khz` to `hi_khz`, 65-108 MHz on the RDA5807M) plays
-on it. The helpers are in `core/radio/radio_bcast.h`. The channel receiver stays on its last frequency, muted.
+on it. The helpers are in `core/radio/radio_bcast.h`. The channel receiver stays on its last frequency, muted —
+unless the receiver doesn't answer, and the band is heard on the channel receiver instead (4.3).
 
 ### 4.2 RDA5807M (drivers/bcast/rda5807m)
 
@@ -125,7 +132,7 @@ push-pull SCL, no clock stretching).
 | Item | Behavior |
 |---|---|
 | When | `CONFIG_BCAST_FM`, the board has `CAP_BCAST_FM` and `board.bcast`, and the channel's or the VFO's RX frequency is in the receiver's range, whatever its stored mode (3.1). `view.bcast` says the broadcast receiver plays |
-| Tuning | the receiver is powered and tuned to the nearest point of its grid (`radio_bcast_khz`). Leaving the range powers it off. If the chip doesn't answer, `view.bcast_fault` is set and the radio stays idle |
+| Tuning | the receiver is powered and tuned to the nearest point of its grid (`radio_bcast_khz`). Leaving the range powers it off. If the chip doesn't answer (no chip on the board, a dead one), or it refuses the frequency, `view.bcast_fault` is set and **the band plays on the channel receiver instead**: `view.bcast` is false, `radio_sm_t.bcast_missing` keeps the receiver from being tried again, and the tune goes to the channel receiver at that frequency with the widest FM filter the chip has. A broadcast channel is never left silent because a second receiver didn't answer; the fault still shows on the debug link |
 | Transmit | refused with `TXDENY_BCAST` whenever `view.bcast`, and for any TX frequency in the range on a radio with the receiver (split channels, DMR channels, the VFO, the hotspot's frequencies) |
 | Squelch | on the receiver's RSSI (about dBuV): noise = 97 - RSSI on the FM noise scale, so level 5 opens above 45 dBuV, 1 above 33, 9 above 57. Set from a receiver without an antenna (2026-10-22): empty frequencies read 22 to 37, stations 50 and up. The signal meter shows RSSI - 107 dBm. Only a scan uses it (to stop on stations): otherwise the state stays RX, the LED stays off (a station isn't a call), the screen shows the level and the audio plays whatever the signal (`bcast_listening()`) |
 | Sub-audio | ignored (`tone_needed()` is false) |

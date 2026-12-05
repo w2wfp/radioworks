@@ -26,7 +26,9 @@ static const band_t bands[] = {
 	{ 136000000, 174000000, true },
 	{ 400000000, 480000000, true },
 #if CONFIG_AM_RX
-	{ 108000000, 136000000, false },	// the air band, AM receive only (docs/spec/airband-and-broadcast.md 3)
+	// the air band, AM receive only. To 137 MHz, the band's own top and RADIO_AM_HI_HZ: it overlaps the VHF transmit
+	// band's 136 MHz start, and the core refuses to transmit in it (radio_am_tx_refused)
+	{ 108000000, 137000000, false },	// the air band, AM receive only (docs/spec/airband-and-broadcast.md 3)
 #endif
 #if CONFIG_BCAST_FM
 	{ 65000000, 108000000, false },		// the broadcast band, on the RDA5807M (airband-and-broadcast.md 4)

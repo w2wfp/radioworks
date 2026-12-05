@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { bulkColumns, channelForm, columns, parseAreaKey } from "../static/js/editor/views.js";
+import { bulkColumns, channelForm, columns, parseAreaKey, mdcArea, mdcAreaText, mdcView, mdcIdShow, mdcIdInput } from "../static/js/editor/views.js";
 import { empty } from "../static/js/codeplug/model.js";
 import { KEYS } from "../static/js/codeplug/kv.js";
 import { Grid } from "../static/js/editor/grid.js";
@@ -262,4 +262,44 @@ test("Radio tab ARS server and IP gateway: empty is an absent key, 0 is off", ()
 	assert.deepEqual(typed(" 3100500 "), { value: 3100500 });
 	assert.deepEqual(typed("16776415"), { value: 16776415 });
 	for (const s of ["16776416", "-1", "1.5", "abc"]) assert.deepEqual(typed(s), { error: "editor.err.range 0-16776415" }, s);
+});
+
+test("a channel keeps the MDC setting alone: the ID a burst carries is the radio's one", () => {
+	const form = channelForm(empty(), t);
+	const mdc = form.find((f) => f.key === "mdc");
+	const rx = () => "446.00625";
+	const off = () => false;
+	assert.equal(form.find((f) => f.key === "mdcId"), undefined);	// no per-channel ID any more
+	// the setting: a transmit field's rules (RX Only, a receive-only band), and no missing arguments to noTx
+	assert.deepEqual([0, 1].map((m) => mdc.disabled({ mdc: m }, rx, off)), [false, false]);
+	assert.deepEqual([mdc.disabled({ mdc: 1 }, rx, () => true)], [true]);
+});
+
+test("MDC IDs are typed and shown as the four hexadecimal digits another radio's CPS shows (2216, not 8726)", () => {
+	assert.deepEqual(["2216", " 0a1b ", "FFFF"].map((v) => mdcArea(t)(v).value), [0x2216, 0xA1B, 0xFFFF]);
+	assert.deepEqual(["", null, "0"].map((v) => mdcArea(t)(v)), [{ value: null }, { value: null }, { value: null }]);
+	assert.ok(mdcArea(t)("10000").error);
+	assert.ok(mdcArea(t)("8726 ").error === undefined);	// four digits of this radio's own either way
+	assert.ok(mdcArea(t)("ZZZZ").error);
+	assert.equal(mdcAreaText(0x2216), "2216");
+	assert.equal(mdcAreaText(0xA1B), "0A1B");
+	assert.deepEqual([0, null].map((v) => mdcAreaText(v)), ["", ""]);
+});
+
+test("the MDC-1200 page's tick box shows the same IDs as decimal numbers (mdc1200.md 2)", () => {
+	mdcView.decimal = true;
+	try {
+		// the same number, written the other way: the hex 2216 is 8726
+		assert.equal(mdcIdShow(0x2216), "8726");
+		assert.deepEqual(["8726", " 2216 ", "65535"].map((v) => mdcIdInput(v).value), [8726, 2216, 65535]);
+		assert.deepEqual(["", null, "0"].map((v) => mdcArea(t)(v)), [{ value: null }, { value: null }, { value: null }]);
+		assert.ok(mdcArea(t)("65536").error);	// past the 16 bits a burst carries
+		assert.ok(mdcArea(t)("A1B2").error);	// the hex digits are the other view's
+		assert.equal(mdcAreaText(8726), "8726");
+	} finally {
+		mdcView.decimal = false;
+	}
+	// and back: the codeplug held 8726 all along
+	assert.equal(mdcAreaText(8726), "2216");
+	assert.equal(mdcArea(t)("8726").value, 0x8726);
 });

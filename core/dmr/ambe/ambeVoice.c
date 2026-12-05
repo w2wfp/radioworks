@@ -6,6 +6,9 @@
 #include "config.h"
 #include "radio/sigtone.h"
 #include "radio/voice_audio.h"
+#if CONFIG_PAGER
+#include "radio/pager.h"
+#endif
 
 #include <stddef.h>
 #include <string.h>
@@ -633,7 +636,12 @@ void ambeVoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 	// DMR is simplex: TX first (a fresh transmission resets the vocoder), then RX playback (silent while transmitting)
 	tx_block(mic);
 	rx_block(spk);
-	voice_audio_rx(spk, AUDIO_BLOCK_SAMPLES);	// W2WFP: the receive sensitivity gate and the speaker's EQ (w2wfp.md 36)
+	voice_audio_rx(spk, AUDIO_BLOCK_SAMPLES);
+#if CONFIG_PAGER
+	if (pager_on()) {
+		pager_audio(spk, AUDIO_BLOCK_SAMPLES);	// W2WFP: a page heard on this channel (docs/spec/paging.md 2)
+	}
+#endif	// W2WFP: the receive sensitivity gate and the speaker's EQ (w2wfp.md 36)
 	ambe_voice_mixer_t mix = LOAD(mixer);
 	if (mix != NULL && mix(spk)) {
 		cb_mixing = true;

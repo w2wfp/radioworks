@@ -292,6 +292,25 @@ bool ui_svc_gps_sat(uint8_t i, ui_gps_sat_t *out);	// false past the last
 bool ui_svc_emergency(bool on);
 // Our own emergency is going (alarm, hot mic or in emergency until canceled): the key then cancels it
 bool ui_svc_emergency_active(void);
+
+// W2WFP paging (docs/spec/paging.md 5-6, CONFIG_PAGER). The alert: the two minute screen, ended early by OKAY, the home
+// or clear key, or the channel going away. The send: the pagers the Paging tab built, and the page itself
+#define UI_PAGE_SENT		0u	// the radio took it: it keys and sends
+#define UI_PAGE_NONE		1u	// no such pager
+#define UI_PAGE_RX_ONLY		2u	// the channel receives only: nothing goes out
+#define UI_PAGE_INHIBITED	3u	// the radio's TX inhibit is on
+#define UI_PAGE_NOT_FM		4u	// a page goes out on FM only in this build
+#define UI_PAGE_NO_TONE	5u	// no FM tone path on this board
+bool ui_svc_pager_active(void);
+uint32_t ui_svc_pager_left_ms(uint32_t now_ms);	// what is left of the two minutes
+void ui_svc_pager_dismiss(void);
+// The page heard: the pager's name, and the tones it was found by
+bool ui_svc_pager_last(char *name, uint8_t size, uint16_t *a_hz, uint16_t *b_hz);
+// The pagers the Paging tab built: how many, and one's name and tones
+uint8_t ui_svc_pager_count(void);
+bool ui_svc_pager_info(uint8_t i, char *name, uint8_t size, uint16_t *a_hz, uint16_t *a_ms, uint16_t *b_hz, uint16_t *b_ms);
+// Send pager i on the current channel: UI_PAGE_SENT, or why not
+uint8_t ui_svc_pager_send(uint8_t i);
 // dmr-ext: a new emergency alert heard becomes UI_EV_EMERGENCY (ok: an alarm, else a call); run from ui_svc_poll
 void ui_svc_emergency_poll(void);
 // The emergency screen was acknowledged: the received alert is dismissed (weak no-op without dmr-ext)
@@ -482,6 +501,9 @@ typedef enum {
 	// numbered tests name): Mic sensitivity MIC_SENS_*, Receive
 	// sensitivity RX_SENS_*, the speaker's and the microphone's EQ styles VOICE_EQ_* (radio/voice_audio.h)
 	UI_SET_W2_MIC_SENS, UI_SET_W2_RX_SENS, UI_SET_W2_EQ_RX, UI_SET_W2_EQ_TX,
+	// W2WFP (w2wfp.md 36.4): Mic gain for a mode of its own, 0-10 (settings_t.mic_gain_fm/-dmr/-nxdn/-p25); unset reads
+	// as the radio's Mic gain. The radio applies the mode's own when it keys a transmission on that mode's channel
+	UI_SET_MIC_GAIN_FM, UI_SET_MIC_GAIN_DMR, UI_SET_MIC_GAIN_NXDN, UI_SET_MIC_GAIN_P25,
 	UI_SET_COUNT
 } ui_setting_t;
 

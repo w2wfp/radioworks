@@ -1603,6 +1603,11 @@ msgid "1-7 open  Back"
 msgstr "1-7 apri  Indietro"
 
 #: core/ui/ui_menus.c
+msgctxt "HINT_1_8_OPEN_BACK"
+msgid "1-8 open  Back"
+msgstr "1-8 apri  Indietro"
+
+#: core/ui/ui_menus.c
 msgctxt "ACT_ROW_TALK_TO"
 msgid "Talk to "
 msgstr "Parla a "

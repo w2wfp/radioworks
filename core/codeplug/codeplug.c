@@ -68,6 +68,7 @@ static uint32_t fl_base = DEFAULT_FLASH_BASE;
 #define CH_FLAG2	0x31u
 #define CH_FLAG4	0x33u
 #define FLAG2_TS2	0x40u
+#define FLAG2_GROUP_SCAN 0x01u	// ours: the channel's Group ID scan (open-firmware-cps.md 7.3.3)
 #define FLAG4_VOX	0x40u
 #define FLAG4_ZONE_SKIP	0x20u	// zone scan skip
 #define FLAG4_RX_ONLY	0x04u
@@ -108,6 +109,12 @@ static uint32_t fl_base = DEFAULT_FLASH_BASE;
 #define ZONE_LAYOUT	EE(0x806Fu)	// 0x00-0x04: 80 channels per zone, else the old 16-channel layout
 #define ZONE_NAME_LEN	16u
 #define ZONE_RECORD_80	(ZONE_NAME_LEN + 2u * 80u)
+// A zone's channels past the stock record (80, or 16 in the older layout): 20 more a slot, 40 bytes then spare. The
+// stock record stays as another tool reads it, so a zone and its first 80 channels are still seen there; only this
+// firmware and the CPS know the tail. Written when a zone is written, zeros when it has none
+#define ZONE_EXT		EE(0xAF00u)
+#define ZONE_EXT_CH		20u		// channels the extension holds: 100 a zone in all
+#define ZONE_EXT_SIZE		48u		// bytes a slot takes; 2 * ZONE_EXT_CH used
 
 static codeplug_source_t source = CODEPLUG_NONE;
 static uint32_t serial;
@@ -707,6 +714,7 @@ bool codeplug_openfw_decode(const uint8_t *r, channel_t *out)
 		out->dmr_id = ((uint32_t)r[CH_DMR_ID] << 16) | ((uint32_t)r[CH_DMR_ID + 1] << 8) | r[CH_DMR_ID + 2];
 	}
 	out->dmo = (r[CH_LFLAG1] & LFLAG1_DMO) != 0;
+	out->group_scan = (r[CH_FLAG2] & FLAG2_GROUP_SCAN) != 0;
 	out->tot_s = (uint16_t)(r[CH_TOT] * 15u);
 	out->scan_skip = (r[CH_FLAG4] & FLAG4_ZONE_SKIP) != 0;
 	out->vox = (r[CH_FLAG4] & FLAG4_VOX) != 0;
@@ -753,7 +761,8 @@ void codeplug_openfw_encode(const channel_t *ch, uint8_t *r)
 	r[CH_FLAG4] = (uint8_t)((r[CH_FLAG4] & ~(FLAG4_VOX | FLAG4_ZONE_SKIP | FLAG4_RX_ONLY | FLAG4_25K)) |
 				(ch->vox ? FLAG4_VOX : 0) | (ch->scan_skip ? FLAG4_ZONE_SKIP : 0) |
 				(ch->rx_only ? FLAG4_RX_ONLY : 0) | (ch->bw == RADIO_BW_25K ? FLAG4_25K : 0));
-	r[CH_FLAG2] = (uint8_t)((r[CH_FLAG2] & ~FLAG2_TS2) | (ch->timeslot == 2 ? FLAG2_TS2 : 0));
+	r[CH_FLAG2] = (uint8_t)((r[CH_FLAG2] & ~(FLAG2_TS2 | FLAG2_GROUP_SCAN)) |
+				(ch->timeslot == 2 ? FLAG2_TS2 : 0) | (ch->group_scan ? FLAG2_GROUP_SCAN : 0));
 	r[CH_CC] = ch->color_code & 0x0Fu;
 	put16(&r[CH_CONTACT], ch->contact);
 	r[CH_RX_GROUP] = (uint8_t)(ch->listen_list <= 0xFFu ? ch->listen_list : 0);
@@ -944,16 +953,32 @@ bool codeplug_zone(uint16_t index, zone_t *out)
 		all_channels(out);
 	} else {
 		uint8_t r[ZONE_RECORD_80];
-		ok = flash_read(ZONE_DATA + zone_slot[index] * zone_record, r, zone_record);
+		uint8_t slot = zone_slot[index];
+		ok = flash_read(ZONE_DATA + slot * zone_record, r, zone_record);
 		if (ok) {
 			copy_name(out->name, r, ZONE_NAME_LEN);
-			for (unsigned i = 0; i < zone_channels && out->count < CODEPLUG_ZONE_MAX; i++) {
+			unsigned i = 0;
+			for (; i < zone_channels; i++) {
 				uint16_t n = le16(&r[ZONE_NAME_LEN + 2u * i]);
 				if (n == 0) {
 					break;
 				}
 				if (is_used(n)) {
 					out->channels[out->count++] = n;	// skip references to empty or broken records
+				}
+			}
+			// A stock record with no 0 in it is full: the zone's channels past it are in the extension
+			if (i == zone_channels) {
+				uint8_t e[2u * ZONE_EXT_CH];
+				ok = flash_read(ZONE_EXT + slot * ZONE_EXT_SIZE, e, sizeof(e));
+				for (unsigned k = 0; ok && k < ZONE_EXT_CH && out->count < CODEPLUG_ZONE_MAX; k++) {
+					uint16_t n = le16(&e[2u * k]);
+					if (n == 0) {
+						break;
+					}
+					if (is_used(n)) {
+						out->channels[out->count++] = n;
+					}
 				}
 			}
 		}
@@ -1174,6 +1199,15 @@ bool codeplug_set_zone(uint16_t index, const zone_t *z)
 	if (z->count > CODEPLUG_ZONE_MAX || z->name[0] == '\0') {
 		return false;
 	}
+	// The stock record plus the extension. A codeplug the index hasn't read yet has no extension's length known: the
+	// index's (80 or 16) is what the record holds
+	uint16_t cap = (uint16_t)(zone_channels + ZONE_EXT_CH);
+	if (cap > CODEPLUG_ZONE_MAX) {
+		cap = CODEPLUG_ZONE_MAX;
+	}
+	if (z->count > cap) {
+		return false;
+	}
 	storage_lock();
 	bool ok = materialize();
 	// Every channel must exist
@@ -1194,10 +1228,6 @@ bool codeplug_set_zone(uint16_t index, const zone_t *z)
 				ok = n > CH_MAX || bank_known(n);
 			}
 		}
-	}
-	// The old 16-channel layout holds at most 16 per zone; switching layouts would need every zone rewritten
-	if (ok && zone_channels != 80 && zone_count > 0 && z->count > zone_channels) {
-		ok = false;
 	}
 	uint8_t slot = 0;
 	bool append = zone_count == 0 || index >= zone_count;
@@ -1225,7 +1255,14 @@ bool codeplug_set_zone(uint16_t index, const zone_t *z)
 		for (uint16_t i = 0; i < z->count && i < zone_channels; i++) {
 			put16(&r[ZONE_NAME_LEN + 2u * i], z->channels[i]);
 		}
-		ok = flash_write(ZONE_DATA + slot * zone_record, r, zone_record) && write_zone_bitmap(slot, true);
+		// The tail: zeroed when the zone has none, so a zone written shorter doesn't read back the last one's channels
+		uint8_t e[2u * ZONE_EXT_CH];
+		memset(e, 0, sizeof(e));
+		for (uint16_t i = zone_channels; i < z->count; i++) {
+			put16(&e[2u * (i - zone_channels)], z->channels[i]);
+		}
+		ok = flash_write(ZONE_DATA + slot * zone_record, r, zone_record) &&
+		     flash_write(ZONE_EXT + slot * ZONE_EXT_SIZE, e, sizeof(e)) && write_zone_bitmap(slot, true);
 	}
 	if (ok) {
 		index_zones();
@@ -1264,7 +1301,13 @@ uint16_t codeplug_zone_add_index(void)
 uint16_t codeplug_zone_capacity(void)
 {
 	storage_lock();
-	uint16_t n = codeplug_zones_stored() ? zone_channels : CODEPLUG_ZONE_MAX;
+	uint16_t n = CODEPLUG_ZONE_MAX;
+	if (codeplug_zones_stored()) {
+		n = (uint16_t)(zone_channels + ZONE_EXT_CH);	// the stock record, then the extension
+		if (n > CODEPLUG_ZONE_MAX) {
+			n = CODEPLUG_ZONE_MAX;
+		}
+	}
 	storage_unlock();
 	return n;
 }

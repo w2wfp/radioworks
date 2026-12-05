@@ -1784,6 +1784,32 @@ bool ui_incoming_call_key(const input_event_t *ev)
 }
 #endif
 
+#if CONFIG_PAGER
+// W2WFP (docs/spec/paging.md 5): the page heard, and the keys that end it. OKAY, the home key or the clear key all
+// clear it, whichever the board has
+void ui_pager_draw(void)
+{
+	static char name[20];
+	uint16_t a = 0, b = 0;
+	ui_svc_pager_last(name, sizeof name, &a, &b);
+	ui_draw_pager(view, &ui_st, name, a, b, ui_svc_pager_left_ms(now));
+}
+
+bool ui_pager_key(const input_event_t *ev)
+{
+	if (ev->gesture != GESTURE_PRESS) {
+		return false;
+	}
+	if (ev->action == ACT_SELECT || ev->action == ACT_BACK) {
+		ui_svc_pager_dismiss();
+		ui_pop();
+		ui_toast(TR(PAGER_TOAST_CLEARED, "Page cleared"));
+		return true;
+	}
+	return false;
+}
+#endif
+
 void ui_emergency_draw(void)
 {
 	ui_draw_emergency(view, &ui_st, emerg_id, emerg_name);
@@ -2566,6 +2592,22 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 #endif
 	ui_svc_poll();
 	ui_svc_keys_poll();
+#if CONFIG_PAGER
+	// W2WFP: a page heard holds the display for its two minutes, cleared early by OKAY or Back (paging.md 5). The flash
+	// needs a frame every 400 ms, whoever else is drawing
+	if (ui_svc_pager_active()) {
+		if (stack[sp].scr != SCR_PAGER) {
+			ui_push(SCR_PAGER, 0);
+		}
+		static uint32_t pager_flash_ms;
+		if ((uint32_t)(now_ms - pager_flash_ms) >= 400u) {
+			pager_flash_ms = now_ms;
+			ui_dirty();
+		}
+	} else if (stack[sp].scr == SCR_PAGER) {
+		ui_pop();
+	}
+#endif
 #if CONFIG_DMR
 	ui_svc_w2_ts_learned(v->dmr.ts_learn_seq, v->dmr.ts_learn_ch, v->dmr.ts_learn_ts);	// W2WFP Auto timeslot
 #endif

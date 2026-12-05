@@ -263,6 +263,21 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		uint8_t mic_gain = SETTINGS_FIELD(mic_gain);
 		return mic_gain <= 10 ? mic_gain : 5;
 	}
+	// W2WFP (w2wfp.md 36.4): a mode's own Mic gain; never set, the radio's Mic gain is what that mode sends
+	case UI_SET_MIC_GAIN_FM:
+	case UI_SET_MIC_GAIN_DMR:
+	case UI_SET_MIC_GAIN_NXDN:
+	case UI_SET_MIC_GAIN_P25: {
+		uint8_t step = id == UI_SET_MIC_GAIN_FM   ? SETTINGS_FIELD(mic_gain_fm)
+			       : id == UI_SET_MIC_GAIN_DMR  ? SETTINGS_FIELD(mic_gain_dmr)
+			       : id == UI_SET_MIC_GAIN_NXDN ? SETTINGS_FIELD(mic_gain_nxdn)
+						    : SETTINGS_FIELD(mic_gain_p25);
+		if (step <= 10) {
+			return step;
+		}
+		uint8_t base = SETTINGS_FIELD(mic_gain);
+		return base <= 10 ? base : 5;
+	}
 	case UI_SET_REF_TRIM:
 		return ref_trim_clamp(SETTINGS_FIELD(ref_trim_ppb));
 	case UI_SET_VFO_STEP: {
@@ -591,6 +606,25 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		st->ref_trim_ppb = ref_trim_clamp(value);
 		settings_end(hal_millis());
 		return true;
+	case UI_SET_MIC_GAIN_FM:
+	case UI_SET_MIC_GAIN_DMR:
+	case UI_SET_MIC_GAIN_NXDN:
+	case UI_SET_MIC_GAIN_P25: {
+		// W2WFP (w2wfp.md 36.4): this mode's own step, 0-10, kept beside the radio's
+		const uint8_t step = (uint8_t)clamp16(value, 0, 10);
+		st = settings_begin();
+		if (id == UI_SET_MIC_GAIN_FM) {
+			st->mic_gain_fm = step;
+		} else if (id == UI_SET_MIC_GAIN_DMR) {
+			st->mic_gain_dmr = step;
+		} else if (id == UI_SET_MIC_GAIN_NXDN) {
+			st->mic_gain_nxdn = step;
+		} else {
+			st->mic_gain_p25 = step;
+		}
+		settings_end(hal_millis());
+		return true;
+	}
 	case UI_SET_MIC_GAIN:
 	case UI_SET_AUTO_LOCK_S:
 	case UI_SET_LONG_PRESS_MS:
@@ -1636,6 +1670,7 @@ typedef struct {
 	uint8_t extra;		// the style extras' bits; absent: 0
 #endif
 	uint8_t audio[5];	// W2WFP audio: mic sensitivity, mic gain, receive sensitivity, EQ speaker, EQ mic; 0xFF absent
+	uint8_t mic_gain[4];	// W2WFP (w2wfp.md 36.4): Mic gain for FM, DMR, NXDN and P25; 0xFF absent
 } w2_ui_keys_t;
 static const codeplug_key_row_t w2_ui_rows[] = {
 	CODEPLUG_KEY_ROW(CODEPLUG_KEY_W2_UPDOWN, CODEPLUG_T_ENUM, 1, w2_ui_keys_t, updown, 0, 2),
@@ -1657,6 +1692,10 @@ static const codeplug_key_row_t w2_ui_rows[] = {
 	CODEPLUG_KEY_ROW(CODEPLUG_KEY_W2_RX_SENS, CODEPLUG_T_ENUM, 1, w2_ui_keys_t, audio[2], 0, 3),
 	CODEPLUG_KEY_ROW(CODEPLUG_KEY_W2_EQ_RX, CODEPLUG_T_ENUM, 1, w2_ui_keys_t, audio[3], 0, 5),
 	CODEPLUG_KEY_ROW(CODEPLUG_KEY_W2_EQ_TX, CODEPLUG_T_ENUM, 1, w2_ui_keys_t, audio[4], 0, 5),
+	CODEPLUG_KEY_ROW(CODEPLUG_KEY_W2_MIC_GAIN_FM, CODEPLUG_T_UINT, 1, w2_ui_keys_t, mic_gain[0], 0, 10),
+	CODEPLUG_KEY_ROW(CODEPLUG_KEY_W2_MIC_GAIN_DMR, CODEPLUG_T_UINT, 1, w2_ui_keys_t, mic_gain[1], 0, 10),
+	CODEPLUG_KEY_ROW(CODEPLUG_KEY_W2_MIC_GAIN_NXDN, CODEPLUG_T_UINT, 1, w2_ui_keys_t, mic_gain[2], 0, 10),
+	CODEPLUG_KEY_ROW(CODEPLUG_KEY_W2_MIC_GAIN_P25, CODEPLUG_T_UINT, 1, w2_ui_keys_t, mic_gain[3], 0, 10),
 };
 static uint8_t w2_night_color, w2_night_level = 20;	// night mode (w2wfp.md 15), from the codeplug
 
@@ -1760,7 +1799,8 @@ static void w2_ui_keys(void)
 #if CONFIG_W2_STYLES
 		0, 0xFFu, 0, 0,
 #endif
-		{ 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu }
+		{ 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu },
+		{ 0xFFu, 0xFFu, 0xFFu, 0xFFu }	// W2WFP (36.4): mic_gain_fm .. _p25, unset
 	};
 	codeplug_keys_apply(w2_ui_rows, (uint8_t)(sizeof w2_ui_rows / sizeof w2_ui_rows[0]), &k);
 	if (k.updown != 0xFFu) {
@@ -1786,6 +1826,19 @@ static void w2_ui_keys(void)
 				ui_svc_apply(audio_ids[i], k.audio[i]);
 			}
 			audio_seen[i] = k.audio[i];
+		}
+	}
+	// W2WFP (w2wfp.md 36.4): the four per-mode Mic gains, taken the same way
+	static const uint8_t mode_ids[4] = { UI_SET_MIC_GAIN_FM, UI_SET_MIC_GAIN_DMR, UI_SET_MIC_GAIN_NXDN,
+					     UI_SET_MIC_GAIN_P25 };
+	static uint8_t mode_seen[4] = { 0xFEu, 0xFEu, 0xFEu, 0xFEu };
+	for (uint8_t i = 0; i < 4; i++) {
+		if (k.mic_gain[i] != mode_seen[i]) {
+			if (k.mic_gain[i] != 0xFFu && mode_seen[i] != 0xFEu) {
+				w2_put(mode_ids[i], k.mic_gain[i]);
+				ui_svc_apply(mode_ids[i], k.mic_gain[i]);
+			}
+			mode_seen[i] = k.mic_gain[i];
 		}
 	}
 	w2_night_color = k.night_color;

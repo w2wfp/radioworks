@@ -748,7 +748,9 @@ abbr.gl:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; bo
 /* W2WFP: the KPG-style System/Personality and Zone/Channel screens (editor/kpg.js) */
 .w2-kpg { display: flex; gap: var(--space-4); align-items: flex-start; flex-wrap: wrap; }
 .w2-col { flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-3); }
-.w2-col.w2-narrow { flex: 0 1 300px; }
+.w2-col.w2-narrow { flex: 1 1 30rem; max-width: 34rem; }
+/* the pages' table scrolls inside its column rather than running over the sections beside it */
+.w2-list-scroll { overflow-x: auto; }
 .w2-list { width: 100%; border-collapse: collapse; font-size: 0.95em; }
 .w2-list th, .w2-list td { border: 1px solid var(--line, #ccc); padding: 4px 8px; text-align: left; white-space: nowrap; }
 .w2-list th { background: var(--surface-2, #eee); }
@@ -759,6 +761,10 @@ abbr.gl:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; bo
 .w2-btns { display: flex; gap: var(--space-2); flex-wrap: wrap; }
 .w2-box { border: 1px solid var(--line, #ccc); border-radius: 8px; padding: var(--space-3); }
 .w2-box h4 { margin: 0 0 var(--space-2); }
+/* a tone of the alert sound: its name, its frequency and its length on one line (editor/paging.js) */
+.w2-alert-tone { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.w2-alert-tone label { min-width: 4.5rem; }
+.w2-alert-tone input[type="number"] { width: 7rem; }
 .w2-info { display: grid; grid-template-columns: max-content 1fr; gap: 2px var(--space-4); margin: 0 0 var(--space-3); }
 .w2-info dt { color: var(--muted, #666); }
 .w2-info dd { margin: 0; }
@@ -783,9 +789,15 @@ abbr.gl:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; bo
 .w2-ico-item { width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid currentColor; opacity: 0.6; margin: 0 3px; }
 .w2-tree-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .w2-tree-count { margin-left: auto; font-size: 0.85em; opacity: 0.75; }
+/* W2WFP: a contact row and the box that ticks it for a bulk delete (the Talkgroups and Contacts trees) */
+.w2-tree-line { display: flex; align-items: center; gap: 4px; }
+.w2-tree-line .w2-tree-row { flex: 1 1 auto; min-width: 0; }
+.w2-tree-check { flex: none; margin: 0 0 0 6px; }
+.w2-bulk { align-items: center; }
 .w2-tree-empty { margin: 4px 0 0 2rem; }
 .w2-pill { font-size: 0.72em; font-weight: 700; padding: 1px 6px; border-radius: 4px; color: #0d1117; }
 .w2-pill-dmr { background: #79c0ff; } .w2-pill-p25 { background: #d2a8ff; } .w2-pill-nxdn { background: #7ee787; }
+.w2-pill-mdc { background: #ffa657; }
 .w2-scroll { overflow-x: auto; }
 /* W2WFP: a fold of checkboxes (a radio's zones, a group's systems) */
 .w2-multi { position: relative; min-width: 9rem; }

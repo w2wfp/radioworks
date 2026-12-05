@@ -169,6 +169,7 @@ keying.
 | The RDA5807M chip ID (0x58xx at 0x11) on PTA25 / PTA26 | it is there, the SDA pull-up (B1, B3) |
 | A strong local station with each reference clock setting; with and without the headset | reference clock (B2), audio path (B4), antenna (B5) |
 | The VFO on 100.1 MHz, then a local station: `bcast=1`, `bcast_fault=0`, the signal meter moves; the knob steps 200 kHz on the odd tenths | the tuner glue, the squelch threshold |
+| The same on a radio whose tuner doesn't answer: `bcast=0`, `bcast_fault=1`, the station heard on the channel receiver and the meter moving | the fallback to the channel receiver (`radio_sm.c`, `bcast_tune`): until a station is heard there, only this radio's chip can say whether 65-108 MHz reaches it at all |
 
 ## 12. GPS
 

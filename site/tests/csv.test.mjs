@@ -169,6 +169,36 @@ test("unknown headers are listed, and a file of no table is refused", () => {
 	assert.throws(() => importTable(m, "Foo,Bar\n1,2\n"), { code: "not_a_table" });
 });
 
+test("a contact's System column keeps its talkgroups under Trunked, and a system that isn't there is a reported skip", () => {
+	const m = empty();
+	const sys = { number: 1, type: 3, name: "County P25", tx: false, entries: [] };
+	m.systems.push(sys);
+	m.w2systems.push({ name: "County", proto: "p25t", squelch: null, tot: null, trunk: sys });
+	const r = importTable(m, "Name,ID,Call Type,System\nDispatch,101,Group,County\nLocal,9,Group,\nChat,22,Group,Nowhere\n");
+	assert.deepEqual(r.problems.map((p) => [p.code, p.params.name, !!p.skipped]), [["unknown_ref", "Nowhere", true]]);
+	assert.deepEqual(m.contacts.map((c) => [c.name, c.trunk ?? null]), [["Dispatch", sys], ["Local", null]]);
+	// the export says which system, and reads back to the same record
+	const text = exportTable(m, "contacts");
+	assert.match(text, /Dispatch,101,Group,,County P25/);
+	const n = empty();
+	const nsys = { number: 1, type: 3, name: "County P25", tx: false, entries: [] };
+	n.systems.push(nsys);
+	n.w2systems.push({ name: "County", proto: "p25t", squelch: null, tot: null, trunk: nsys });
+	assert.deepEqual(importTable(n, text).problems, []);
+	assert.deepEqual(n.contacts.map((c) => [c.name, c.trunk ?? null]), [["Dispatch", nsys], ["Local", null]]);
+});
+
+test("a contacts file without the System column leaves the systems as they are", () => {
+	const m = empty();
+	const sys = { number: 1, type: 3, name: "County P25", tx: false, entries: [] };
+	m.systems.push(sys);
+	m.w2systems.push({ name: "County", proto: "p25t", squelch: null, tot: null, trunk: sys });
+	m.contacts.push(newContact({ number: 1, name: "Dispatch", id: 101, trunk: sys }));
+	const r = importTable(m, "Name,ID,Call Type\nDispatch,101,Group\n");
+	assert.deepEqual(r.problems, []);
+	assert.equal(m.contacts[0].trunk, sys);
+});
+
 test("a CSV TX timeout rounds up to the 15 s steps the record stores (#924)", () => {
 	const m = empty();
 	const r = importTable(m, "Name,RX Frequency (MHz),TX Frequency (MHz),Timeout (s)\nA,446.0,446.0,100\nB,446.0,446.0,3825\nC,446.0,446.0,1\nD,446.0,446.0,\n", "channels");

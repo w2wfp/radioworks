@@ -73,7 +73,7 @@ typedef struct {
 #if CONFIG_AM_RX
 	bool am;		// the AM set-up is on (fd6818_set_am)
 	uint8_t am_noise_off;	// fd6818_am_noise's offset, from the variant's 0x4F
-	uint16_t r13, r4a;	// 0x13 and 0x4A as they were before AM, written back when AM ends
+	uint16_t r13, r4a, r48;	// 0x13, 0x4A and 0x48 as they were before AM, written back when AM ends
 	fd6818_agc_t agc;
 #endif
 } fd6818_t;
@@ -122,6 +122,10 @@ typedef struct {
 // and 0x4A
 #define FD6818_GAIN_AM_FULL	0x03FFu
 #define FD6818_AM_4A		0x5450u
+// 0x48 (AF gain) written at each air band tune: 0x31E0 with the radio's stored air band level (1-15) in bits 3:0, and
+// 13 (0x31ED) when that setting is out of range. FM and DMR use 0xBBBF, which is not what the radio's own firmware gives
+// AM. Its value before AM is written back when AM ends
+#define FD6818_AF_GAIN_AM	0x31EDu
 
 typedef enum { FD6818_MODE_FM, FD6818_MODE_DMR } fd6818_mode_t;
 typedef enum { FD6818_TONE_NONE, FD6818_TONE_CTCSS, FD6818_TONE_DCS, FD6818_TONE_DCS_INV } fd6818_tone_t;
@@ -202,7 +206,8 @@ void fd6818_set_rx_tone(fd6818_t *dev, fd6818_tone_t type, uint16_t value);
 bool fd6818_rx_tone_ok(fd6818_t *dev, fd6818_tone_t type);
 #if CONFIG_AM_RX
 // The air band AM set-up (true) or back to FM (false), the radio's own sequence (hardware-dm32.md 8.7). On: 0x47 to
-// the AM output, 0x13 to full gain, 0x4A to its AM word and the gain loop reset. The caller tunes as for FM receive
+// the AM output, 0x13 to full gain, 0x4A to its AM word, 0x48 to the air band AF gain and the gain loop reset. The
+// caller tunes as for FM receive
 // with FD6818_BW_AM in 0x43, calls this on every FM-mode tune (am false outside the air band), and fd6818_am_status on
 // each status reading. Off (from AM): 0x47 to the FM word, 0x13 and 0x4A to what they were before AM; outside AM it
 // writes nothing. fd6818_set_mode ends AM first

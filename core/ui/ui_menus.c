@@ -81,14 +81,22 @@ void item_num_set(ui_item_t *it, uint16_t n)
 
 // ======================= Hub =======================
 
-enum { HUB_LAST_CALLER, HUB_CONTACTS, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_CHANNELS, HUB_TOOLS, HUB_SETTINGS };
+enum { HUB_LAST_CALLER, HUB_CONTACTS, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_CHANNELS, HUB_TOOLS, HUB_SETTINGS,
+       HUB_PAGER };
 
 static bool hub_has_last(void)
 {
 	return !ui_has_action(ACT_CONTEXT);	// few-key boards: "Last caller" stands in for CONTEXT (7.5)
 }
 
-static uint16_t hub_count(void) { return hub_has_last() ? 8 : 7; }
+// W2WFP's Pager is the last entry of the hub, always: paging is built end to end (paging.md 2.2's FM audio route feeds
+// the decoder, and the CPS offers the Paging tab), so the menu offers it whether or not this codeplug has a pager yet
+static bool hub_has_pager(void) { return true; }
+
+static uint16_t hub_count(void)
+{
+	return (uint16_t)((hub_has_last() ? 8 : 7) + (hub_has_pager() ? 1u : 0u));
+}
 
 static uint8_t hub_entry(uint16_t i)
 {
@@ -99,7 +107,8 @@ static void hub_item(uint16_t i, ui_item_t *it)
 {
 	static const tr_id_t names[] = { TRN(HUB_ROW_LAST_CALLER, "Last caller"), TRN(TITLE_CONTACTS, "Contacts"),
 		TRN(TITLE_MESSAGES, "Messages"), TRN(TITLE_RECENT, "Recent"), TRN(TITLE_ZONES, "Zones"),
-		TRN(TITLE_CHANNELS, "Channels"), TRN(TITLE_TOOLS, "Tools"), TRN(TITLE_SETTINGS, "Settings") };
+		TRN(TITLE_CHANNELS, "Channels"), TRN(TITLE_TOOLS, "Tools"), TRN(TITLE_SETTINGS, "Settings"),
+		TRN(TITLE_PAGER, "Pager") };
 	uint8_t e = hub_entry(i);
 	str_copy(it->label, sizeof it->label, tr(names[e]));
 	item_num(it, e);
@@ -122,7 +131,7 @@ static void hub_item(uint16_t i, ui_item_t *it)
 static void hub_select(uint16_t i, bool hold)
 {
 	static const uint8_t scr[] = { SCR_RECENT, SCR_CONTACTS, SCR_MESSAGES, SCR_RECENT, SCR_ZONES, SCR_CHANNELS,
-				       SCR_TOOLS, SCR_SETTINGS };
+				       SCR_TOOLS, SCR_SETTINGS, SCR_PAGER_SEND };
 	(void)hold;
 	uint8_t e = hub_entry(i);
 	if (e == HUB_LAST_CALLER) {
@@ -144,7 +153,7 @@ static void hub_select(uint16_t i, bool hold)
 }
 
 static const ui_scr_def_t hub_screen = {
-	.name = "hub", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .hint = TRN(HINT_1_7_OPEN_BACK, "1-7 open  Back"),
+	.name = "hub", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .hint = TRN(HINT_1_8_OPEN_BACK, "1-8 open  Back"),
 	.count = hub_count, .item = hub_item, .select = hub_select,
 };
 
@@ -6881,6 +6890,16 @@ static const set_item_t s_audio[] = {
 		v_mic_sens, n_mic_sens),
 	NUMBER(TRN(SET_LABEL_MIC_GAIN, "Mic gain"), "microphone fine level", UI_SET_MIC_GAIN, 0, 10, 1, NULL),
 	TOGGLE(TRN(SET_LABEL_MIC_AGC, "Mic AGC"), "automatic gain level", UI_SET_MIC_AGC),
+	// W2WFP (w2wfp.md 36.4): one gain a mode, for the systems that hear one mode too quietly (a P25 system, say) without
+	// the other three changing with it. Never set, a mode sends the radio's Mic gain above
+	NUMBER(TRN(SET_LABEL_MIC_GAIN_FM, "Mic gain FM"), "microphone fine level analog", UI_SET_MIC_GAIN_FM, 0, 10, 1,
+	       NULL),
+	NUMBER(TRN(SET_LABEL_MIC_GAIN_DMR, "Mic gain DMR"), "microphone fine level digital", UI_SET_MIC_GAIN_DMR, 0, 10, 1,
+	       NULL),
+	NUMBER(TRN(SET_LABEL_MIC_GAIN_NXDN, "Mic gain NXDN"), "microphone fine level digital", UI_SET_MIC_GAIN_NXDN, 0, 10, 1,
+	       NULL),
+	NUMBER(TRN(SET_LABEL_MIC_GAIN_P25, "Mic gain P25"), "microphone fine level digital", UI_SET_MIC_GAIN_P25, 0, 10, 1,
+	       NULL),
 	TOGGLE(TRN(SET_LABEL_MIC_NOISE_REDUCTION, "Mic noise reduction"), "noise suppression background",
 		UI_SET_NOISE_REDUCTION),
 #if CONFIG_W2_AUDIO
@@ -7537,6 +7556,13 @@ static const char *set_why_not(const set_item_t *s)
 		if (!mic_gain_available())
 			return TR(WHY_MIC_GAIN_NOT_IN_BUILD, "Mic gain: not in this build");
 		return mic_agc_on() ? TR(SET_WHY_MIC_AGC_SETS_LEVEL, "Mic AGC sets the level") : NULL;
+	case UI_SET_MIC_GAIN_FM:	// W2WFP (w2wfp.md 36.4): FM's is the board's own gain, which not every board takes
+		if (!mic_gain_on_board())
+			return TR(WHY_MIC_GAIN_NOT_IN_BUILD, "Mic gain: not in this build");
+		return mic_agc_on() ? TR(SET_WHY_MIC_AGC_SETS_LEVEL, "Mic AGC sets the level") : NULL;
+	case UI_SET_MIC_GAIN_DMR:
+	case UI_SET_MIC_GAIN_NXDN:
+		return mic_agc_on() ? TR(SET_WHY_MIC_AGC_SETS_LEVEL, "Mic AGC sets the level") : NULL;
 	case UI_SET_NOISE_REDUCTION:
 		if (!CONFIG_DMR)
 			return TR(WHY_NOISE_REDUCTION_NOT_IN_BUILD, "Noise reduction: not in this build");
@@ -8142,6 +8168,73 @@ static const ui_scr_def_t emergency_screen = {
 	.name = "emergency", .flags = SF_FIELD, .key = ui_emergency_key, .draw = ui_emergency_draw,
 };
 
+#if CONFIG_PAGER
+// W2WFP (docs/spec/paging.md 5): the page heard, its own flashing screen
+static const ui_scr_def_t pager_screen = {
+	.name = "pager", .flags = SF_FIELD, .key = ui_pager_key, .draw = ui_pager_draw,
+};
+
+// W2WFP (docs/spec/paging.md 6): the pagers the Paging tab built, one sent on the channel. Two confirmations, as the
+// screen's hint says: the first OK picks the pager, the second sends it. A receive only channel says so instead
+static uint8_t ps_arm;		// 0 nothing picked, 1 picked and waiting for the second OK
+static uint8_t ps_which;
+
+static uint16_t ps_count(void) { return ui_svc_pager_count(); }
+
+static void ps_item(uint16_t i, ui_item_t *it)
+{
+	char name[20];
+	uint16_t a = 0, m = 0, b = 0, n = 0;
+	str_copy(it->label, sizeof it->label, TR(PAGER_ROW_NONE, "Pager"));
+	it->value[0] = 0;
+	if (!ui_svc_pager_info((uint8_t)i, name, sizeof name, &a, &m, &b, &n)) {
+		return;
+	}
+	str_copy(it->label, sizeof it->label, name[0] ? name : TR(PAGER_ROW_NONE, "Pager"));
+	sbuf_t sb;
+	sb_init(&sb, it->value, sizeof it->value);
+	if (ps_arm != 0 && ps_which == i) {
+		sb_str(&sb, TR(PAGER_ROW_CONFIRM, "OK again to send"));
+		it->flags |= UI_ITEM_WARN;
+	} else if (b != 0) {
+		sb_u32(&sb, a, 1);
+		sb_chr(&sb, '+');
+		sb_u32(&sb, b, 1);
+	} else if (a != 0) {
+		sb_u32(&sb, a, 1);
+	}
+	item_num(it, (uint16_t)(i + 1u));
+}
+
+static void ps_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	if (ps_count() == 0) {
+		ui_toast(TR(PAGER_TOAST_NONE, "No pagers: build them in the CPS"));
+		return;
+	}
+	if (ps_arm == 0 || ps_which != i) {
+		ps_arm = 1;			// picked: the first confirmation, and the screen shows what is about to go out
+		ps_which = (uint8_t)i;
+		ui_dirty();
+		return;
+	}
+	ps_arm = 0;			// picked and confirmed: it goes out
+	switch (ui_svc_pager_send(ps_which)) {
+	case UI_PAGE_SENT: ui_toast(TR(PAGER_TOAST_SENT, "Page sent")); break;
+	case UI_PAGE_RX_ONLY: ui_toast(TR(PAGER_TOAST_RX_ONLY, "Receive only: no page")); break;
+	case UI_PAGE_INHIBITED: ui_toast(TR(PAGER_TOAST_INHIBITED, "TX inhibited")); break;
+	case UI_PAGE_NOT_FM: ui_toast(TR(PAGER_TOAST_NOT_FM, "A page goes out on FM")); break;
+	default: ui_toast(TR(PAGER_TOAST_NONE, "No pagers: build them in the CPS")); break;
+	}
+}
+
+static const ui_scr_def_t pager_send_screen = {
+	.name = "pager-send", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .prefix = TRN(TITLE_PAGER, "Pager"),
+	.hint = TRN(PAGER_SEND_HINT, "OK twice to send  Back"), .count = ps_count, .item = ps_item, .select = ps_select,
+};
+#endif
+
 // ======================= Settings > Display > Language =======================
 // Every language a catalog exists for, each in its own name; one this image was built without is dimmed and says so
 // (the flasher builds it in, docs/user)
@@ -8235,6 +8328,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 	[SCR_INCOMING_CALL] = &incoming_call_screen,
 #endif
 	[SCR_DIAG] = &diag_screen, [SCR_EMERGENCY] = &emergency_screen, [SCR_SCAN] = &scan_screen,
+#if CONFIG_PAGER
+	[SCR_PAGER] = &pager_screen, [SCR_PAGER_SEND] = &pager_send_screen,
+#endif
 	[SCR_ROAM] = &roam_screen, [SCR_APRS] = &ui_aprs_screen, [SCR_APRS_HEARD] = &ui_aprs_heard_screen,
 	[SCR_APRS_STATION] = &ui_aprs_station_screen,
 	[SCR_ABOUT] = &about_screen,

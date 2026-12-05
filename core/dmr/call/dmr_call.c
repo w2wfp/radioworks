@@ -1367,6 +1367,11 @@ static void tx_start_voice(uint32_t now)
 		.dst = t.id & DMR_ID_MAX,
 		.src = s.cfg.own_id & DMR_ID_MAX,
 	};
+	// An all call is a group call to the all call ID that also says so in its LC: TS 102 361-2 5.3.2.1 has the
+	// broadcast service option set, which tells a repeater this is a one-way call with no call hangtime. Without it a
+	// Motorola system hears an ordinary group call to 16777215
+	if (!t.private_call && l.dst == DMR_ID_ALL_CALL)
+		l.svc |= DMR_SVC_BROADCAST;
 	dmr_timing_t timing;
 
 	if (s.cfg.rmo)

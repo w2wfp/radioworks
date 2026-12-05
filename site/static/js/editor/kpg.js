@@ -40,7 +40,6 @@ function spacingText(c) {
 	return (c.bw ?? 12.5) === 25 ? "25 (Wide)" : "12.5 (Narrow)";
 }
 const hex3 = (v) => (v ?? 0).toString(16).toUpperCase().padStart(3, "0");
-const tgOf = (c) => (c.contact && typeof c.contact === "object" ? c.contact : null);
 // A trunked system's system, when it is still in the codeplug
 const trunkOf = (m, s) => (LINKED[s?.proto] && s.trunk && s.trunk.type === LINKED[s.proto].type && (m.systems ?? []).includes(s.trunk) ? s.trunk : null);
 
@@ -236,28 +235,7 @@ export function personalityTab(ctx) {
 			if (s.bw != null) for (const c of m.channels) if (c.w2sys === sel.sys && !c.kind && c.mode === "fm") c.bw = s.bw;
 		}));
 	}
-	// Group ID Scan: an RX group list every digital channel of the system hears (Kenwood Group ID Scan, Motorola Receive
-	// Group List). "new": a list made of the talkgroups the system's channels call
-	const conv = ["dmr", "p25", "mixed"].includes(s.proto);	// NXDN: Group IDs below (a mixed system's NXDN channels: their own)
-	let gidSel = null;
-	if (conv) {
-		if (s.rxList && !m.rxLists.includes(s.rxList)) s.rxList = null;
-		gidSel = h("select", {}, h("option", { value: "" }, t("editor.w2k.per_personality")),
-			...m.rxLists.map((l, i) => h("option", { value: String(i) }, l.name)),
-			h("option", { value: "new" }, t("editor.w2k.gid_new")));
-		gidSel.value = s.rxList ? String(m.rxLists.indexOf(s.rxList)) : "";
-		gidSel.addEventListener("change", () => edit(null, () => {
-			const v = gidSel.value;
-			if (v === "new") {
-				if (m.rxLists.length >= LIMITS.rxLists) return false;
-				const groups = [...new Set(personalities(m, sel.sys).map(tgOf).filter((g) => g && g.type === "group"))].slice(0, LIMITS.rxListContacts);
-				const l = { number: null, name: s.name.slice(0, 16), contacts: groups };
-				m.rxLists.push(l);
-				numberAll(m);
-				s.rxList = l;
-			} else s.rxList = v === "" ? null : m.rxLists[Number(v)];
-		}));
-	}
+	// W2WFP (w2wfp.md 9): Group ID scan is the channel's own (its Group ID scan box): no system-wide list here
 	// NXDN: the radio ID this system's channels send (a channel-mode NXDN system's own ID, made when first set)
 	let nxIdIn = null;
 	if (s.proto === "nxdn") {
@@ -324,14 +302,13 @@ export function personalityTab(ctx) {
 	const general = h("div", { class: "w2-box" }, h("h4", {}, t("editor.w2k.general")),
 		h("div", { class: "form-grid" }, row(t("editor.w2k.system_name"), nameIn), row(t("editor.w2k.protocol"), protoSel),
 			row(t("editor.w2k.tot"), totIn), row(t("editor.w2k.squelch"), sqSel),
-			bwSel ? row(t("editor.w2k.bw"), bwSel) : null, gidSel ? row(t("editor.w2k.gid"), gidSel) : null,
+			bwSel ? row(t("editor.w2k.bw"), bwSel) : null,
 			nxIdIn ? row(t("editor.w2k.nxdn_id"), nxIdIn) : null,
 			useGid ? h("div", { class: "form-row" }, h("label", { for: "w2-usegid" }, useGid, " ", t("editor.w2k.use_gid"))) : null,
 			frameSel ? row(t("editor.nxdn.frame_type"), frameSel) : null,
 			showTg ? h("div", { class: "form-row" }, h("label", { for: "w2-showtg" }, showTg, " ", t(s.proto === "nxdn" ? "editor.w2k.show_gid" : "editor.w2k.show_tg"))) : null),
 		nxIdIn ? h("p", { class: "small muted" }, t("editor.w2k.nxdn_id_help")) : null,
-		h("p", { class: "small muted" }, t("editor.w2k.shared_help")),
-		gidSel ? h("p", { class: "small muted" }, t(s.proto === "dmr" ? "editor.w2k.gid_help_dmr" : "editor.w2k.gid_help")) : null);
+		h("p", { class: "small muted" }, t("editor.w2k.shared_help")));
 	const trunking = TRUNK[s.proto] ? trunkBox(ctx, s, edit) : null;
 
 	// Personality List

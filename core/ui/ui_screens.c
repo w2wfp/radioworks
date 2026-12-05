@@ -4033,6 +4033,68 @@ void ui_draw_emergency(const radio_view_t *v, const ui_state_t *s, uint32_t id, 
 	ui_draw_hint(s->toast != NULL ? s->toast : TR(EMERG_HINT, "OK acknowledge  Back hide"), s->toast != NULL);
 }
 
+// W2WFP (docs/spec/paging.md 5): the page heard. Red and white, alternating every 400 ms, the colors fixed rather than
+// the theme's; on a one bit panel the whole screen inverts instead, and the words say what it is either way
+void ui_draw_pager(const radio_view_t *v, const ui_state_t *s, const char *name, uint16_t a_hz, uint16_t b_hz,
+		   uint32_t left_ms)
+{
+	const ui_layout_t *L = &ui_layout;
+	int w = gfx_width(), h = gfx_height();
+	bool red = ((s->now_ms / 400u) & 1u) == 0u;
+	color_t bg, fg;
+	if (gfx_bpp() == 1) {
+		bg = red ? ui_col.fg : ui_col.bg;
+		fg = red ? ui_col.bg : ui_col.fg;
+	} else {
+		bg = red ? RGB565(0xC8, 0x00, 0x00) : RGB565(0xFF, 0xFF, 0xFF);
+		fg = red ? RGB565(0xFF, 0xFF, 0xFF) : RGB565(0x00, 0x00, 0x00);
+	}
+	gfx_clear(bg);
+	char buf[40], fit[48];
+	sbuf_t b;
+	const char *word = TR(PAGER_WORD, "PAGE");
+	const font_t *big = gfx_text_width(L->large, word) <= w ? L->large : L->medium;
+	int y = (h - (big->h + 3 * L->medium->h)) / 3;
+	if (y < 0) {
+		y = 0;
+	}
+	gfx_text(big, (w - gfx_text_width(big, word)) / 2, y, word, fg);
+	y += big->h + 2;
+	sb_init(&b, buf, sizeof buf);
+	if (name != NULL && name[0]) {
+		sb_str(&b, name);
+	} else {
+		sb_str(&b, TR(PAGER_NO_NAME, "Page heard"));
+	}
+	gfx_text_fit(L->medium, buf, w, fit, sizeof fit);
+	gfx_text(L->medium, (w - gfx_text_width(L->medium, fit)) / 2, y, fit, fg);
+	y += L->medium->h + 1;
+	// The tones, as the pager's own: the two that opened it
+	sb_init(&b, buf, sizeof buf);
+	if (b_hz != 0) {
+		sb_u32(&b, a_hz != 0 ? a_hz : b_hz, 1);
+		if (a_hz != 0) {
+			sb_chr(&b, '+');
+			sb_u32(&b, b_hz, 1);
+		}
+		sb_str(&b, " Hz");
+	} else {
+		sb_str(&b, TR(PAGER_TONES_NONE, "Tones"));
+	}
+	gfx_text_fit(L->medium, buf, w, fit, sizeof fit);
+	gfx_text(L->medium, (w - gfx_text_width(L->medium, fit)) / 2, y, fit, fg);
+	y += L->medium->h + 1;
+	// What is left of the two minutes, and the way out
+	if (y + L->small->h <= h) {
+		sb_init(&b, buf, sizeof buf);
+		sb_u32(&b, (left_ms + 999u) / 1000u, 1);
+		sb_str(&b, TR(PAGER_SECONDS_LEFT, " s left"));
+		gfx_text(L->small, (w - gfx_text_width(L->small, buf)) / 2, y, buf, fg);
+	}
+	ui_draw_hint(s->toast != NULL ? s->toast : TR(PAGER_HINT, "OK or Back ends it"), s->toast != NULL);
+	(void)v;
+}
+
 // The volume step as RADIO_VOLUME_MAX segments in w px, filled up to step: the volume screen and the knob's bar
 static void volume_segments(int x, int y, int w, int h, int step)
 {
@@ -4538,6 +4600,27 @@ static void w2_who(char *out, size_t len, const char *name, uint32_t id)
 	}
 }
 
+#if CONFIG_MDC
+// W2WFP (mdc1200.md 6): an MDC-1200 unit in the four hexadecimal digits the CPS takes and shows, as a Motorola console
+// or a Kenwood shows it: a Kenwood's ID 2216 is 0x2216 on the air and reads as 2216 here, not as its decimal 8726
+static void mdc_who(char *out, size_t len, const char *name, uint16_t id)
+{
+	static const char hex[] = "0123456789ABCDEF";
+	sbuf_t b;
+	sb_init(&b, out, len);
+	if (name != NULL && name[0] != '\0') {
+		sb_str(&b, name);
+	} else if (id != 0) {
+		char digits[5];
+		for (int i = 0; i < 4; i++)
+			digits[i] = hex[(id >> (12 - 4 * i)) & 0x0Fu];
+		digits[4] = '\0';
+		sb_str(&b, "ID ");
+		sb_str(&b, digits);
+	}
+}
+#endif
+
 void ui_w2_facts(const radio_view_t *v, const ui_state_t *s, ui_w2_facts_t *f)
 {
 	sbuf_t b;
@@ -4605,6 +4688,7 @@ void ui_w2_facts(const radio_view_t *v, const ui_state_t *s, ui_w2_facts_t *f)
 	// A call heard: who, and to what
 	uint32_t src = 0, dst = 0;
 	bool group = true;
+	bool mdc = false;		// the caller keyed an MDC-1200 burst
 	const char *dst_name = "";
 	char name[sizeof f->who] = "";	// a talker alias longer than the line is cut anyway (RADIO_ALIAS_MAX is DMR's)
 #if CONFIG_DMR
@@ -4643,24 +4727,53 @@ void ui_w2_facts(const radio_view_t *v, const ui_state_t *s, ui_w2_facts_t *f)
 	if (v->ch.mode != RADIO_MODE_DMR && v->air_src_id != 0)
 		w2_who(f->last, sizeof f->last, v->air_src_name, v->air_src_id);
 #endif
+#if CONFIG_MDC
+	// W2WFP MDC-1200 (mdc1200.md 6): the unit that just keyed a burst on this FM channel, named by its contact, is the
+	// caller for a few seconds, as a digital call's is
+	if (!f->rx && v->ch.mode == RADIO_MODE_FM && v->mdc_src != 0 && v->mdc_ms != 0 &&
+	    (uint32_t)(s->now_ms - v->mdc_ms) < 15000u) {
+		f->rx = true;
+		src = v->mdc_src;
+		group = false;
+		mdc = true;
+		sb_init(&b, name, sizeof name);
+		sb_str(&b, v->mdc_name);
+	}
+	if (v->ch.mode == RADIO_MODE_FM && v->mdc_src != 0)
+		mdc_who(f->last, sizeof f->last, v->mdc_name, v->mdc_src);
+#endif
 	if (f->rx) {
 		// W2WFP (w2wfp.md 38): the caller's color, else the talkgroup's (or the radio called's)
 		f->color = ui_svc_w2_color(src, false);
 		if (f->color == 0)
 			f->color = ui_svc_w2_color(dst, group);
-		w2_who(f->who, sizeof f->who, name, src);
+		if (mdc)
+			mdc_who(f->who, sizeof f->who, name, (uint16_t)src);
+		else
+			w2_who(f->who, sizeof f->who, name, src);
 		if (!group || (dst != 0 && !hide_tg))
 			w2_target(f->target, sizeof f->target, dst, dst_name, group, s->w2_tg);
 	} else if (f->tx) {
-		// Our own ID: the NXDN unit's, else the radio's DMR ID (the ID P25 sends too unless its channel has one)
+		// Our own ID: the NXDN unit's, an FM channel's MDC-1200 ID while its burst goes out, else the radio's DMR ID (the ID
+		// P25 sends too unless its channel has one)
 		uint32_t own = 0;
+		bool own_mdc = false;
 #if CONFIG_NXDN
 		if (v->ch.mode == RADIO_MODE_NXDN)
 			own = v->nxdn.unit_id;
 #endif
+#if CONFIG_MDC
+		if (own == 0 && v->ch.mode == RADIO_MODE_FM && v->mdc_own != 0) {
+			own = v->mdc_own;
+			own_mdc = true;
+		}
+#endif
 		if (own == 0)
 			own = v->ch.dmr_id != 0 ? v->ch.dmr_id : codeplug_dmr_id();
-		w2_who(f->who, sizeof f->who, NULL, own);
+		if (own_mdc)
+			mdc_who(f->who, sizeof f->who, NULL, (uint16_t)own);
+		else
+			w2_who(f->who, sizeof f->who, NULL, own);
 		if (talk != 0 && (!talk_group || !hide_tg))
 			w2_target(f->target, sizeof f->target, talk, talk_name, talk_group, s->w2_tg);
 	}
