@@ -469,6 +469,16 @@ channels the radio hears, though: the dialog offers **Bring the sites' frequenci
 page that has sites, which makes a zone per site of receive-only DMR channels (`importSystemFreqs`). A page without
 sites is still refused.
 
+### 17.4 A big system: its categories picked (1.9.10)
+
+The settings area (4 KB) holds about 250 trunked talkgroup channels besides the system itself. A region's system page
+holds more (CNYICC: 8 sites, about 800 talkgroups, half of them Phase II). On a system page with two or more
+categories the dialog lists them with a checkbox each and how many talkgroups in each the radio can hear (Phase 1,
+and not encrypted unless that box is unticked). Only the ticked categories are previewed and imported; the "too big"
+warning, if any, says to untick until it clears. Phase II (TDMA) talkgroups are counted and left out, as before: the
+radio can't decode TDMA voice. A larger area (the continuation sector, codeplug-settings.md 2.4) is what would take a
+whole region.
+
 ## 18. Scan lists
 
 Scanning a Kenwood user recognizes, on top of the zone scan ([radio-features.md](radio-features.md) 2): a named list of
@@ -1304,3 +1314,25 @@ A zone or a scan list that held both keeps the copy that stays (its entry for th
 list's priority channel pointing at it is cleared), the channels are renumbered from 1 over the gaps, and the whole
 thing is one undo step. `model.js`'s `duplicateChannels(m)` is the test: it lists the copies to drop, and
 `tests/w2wfp.test.mjs` covers identical copies, three copies of one channel, and the near-misses that must survive.
+
+## 46. 1.9.10: a radio that crashed on an FM broadcast station starts again
+
+1.9.7 radios tuned into an 88-108 MHz station locked up and restarted into it, forever. 1.9.8 and 1.9.9 did not get
+them out (hardware-dm32.md 8.7 has why the second receiver is not proven to be the cause).
+
+| Part | What it does |
+|---|---|
+| The band | 65-108 MHz leaves the DM-32's band table. `board_in_band` refuses it, so no receiver is tuned there and a typed frequency is refused |
+| The start | a saved VFO outside the bands is dropped (as before), and a saved **channel** outside them now starts the VFO instead, saved at once (`radio_sm_init`). The first start after the flash already escapes, with no crash record |
+| Safe start key | the board's last side key (SK2 on the DM-32) held at power-on, PTT not held: a safe start whatever the crash record says (crash-log.md 3.1) |
+| Safe start | saves its VFO at once; on a build with no VFO it tunes the first channel |
+| Crash count | crashes stay in a row until a start runs 2 minutes; opening the Crash log no longer restarts the count. 2 in a row make a safe start |
+| `bcast_power` | returns with no broadcast receiver, whatever the flags say |
+
+Tests: `radioCoreTest` test_boot_guard, `crashTest`.
+
+Two-tone paging in the same update (paging.md 7): each tone measured over 40 of its cycles in three bins, so a page up
+to 2 % off frequency is heard (it had to be within about 0.2 %); and a channel with no entry in the pager map pages
+nobody, where it used to keep the last channel's decoders listening (the wrong-channel alerts in scan). The EZ
+Importer lists a system page's categories to pick (17.4); the Mac CPS is ad-hoc signed so it opens (guide 1).
+

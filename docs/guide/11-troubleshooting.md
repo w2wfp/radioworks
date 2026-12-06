@@ -7,6 +7,13 @@
 
 Find your problem in the left column. Try the fixes in order.
 
+## The radio won't start
+
+| Problem | Check |
+|---|---|
+| **It restarts again and again** (after tuning a channel or frequency) | Turn it off. Hold **SK2** (the side key below SK1) and turn it on: a **safe start** opens the VFO on a plain frequency and saves it, so the next start is normal too. Then send the **Crash log** (Settings) to W2WFP: it says what crashed |
+| **It was on an FM broadcast station (88-108 MHz)** | Update to 1.9.10 or later. That band is turned off on the DM-32 for now, and the first start after the update leaves the station by itself |
+
 ## I can't hear...
 
 | Problem | Check |
@@ -46,6 +53,8 @@ Find your problem in the left column. Try the fixes in order.
 | Problem | Check |
 |---|---|
 | **Windows says the program isn't safe** | It is not signed yet. Click **More info**, **Run anyway** |
+| **The Mac says it can't check the program, or that it is damaged** | Can't check: **System Settings > Privacy & Security**, **Open Anyway**. Damaged: a copy from before 2.0.2; download it again |
+| **A page isn't heard, or alerts on the wrong channel in scan** | Update to 1.9.10 or later: pages up to 2 % off their programmed tones are heard, and a channel without a pager no longer alerts with another channel's |
 | **"Port in use"** | Another program (or another CPS window) has the cable. Close it, or unplug the cable and plug it back in |
 | **The install can't start** | Turn the radio off. Hold **PTT** and **SK1** and turn it on (green LED). Run Install again |
 | **My radio changes got undone** | Some settings come from the codeplug each time it loads ([the rules](02-codeplug-basics.md#settings-on-the-radio-vs-in-the-cps)). Set them to **Not set** in the CPS to control them from the radio |

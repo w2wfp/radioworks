@@ -548,6 +548,11 @@ static void test_tolerance(void)
 		CHECK(page_try(pairs[p][0], pairs[p][1], -0.04, 0.0, 0.0, 3000) == 0);
 		CHECK(page_try(pairs[p][0], pairs[p][1], 0.0, -0.04, 0.0, 3000) == 0);
 	}
+	// The plan's closest pitches (group 3: 288.5 and 296.5 Hz, 2.7 % apart): one never pages for the other
+	CHECK(page_try(2885, 9675, 0.0, 0.0, 0.0, 3000) == 1);
+	CHECK(page_try(2965, 9675, 0.0, 0.0, 0.0, 3000) == 1);
+	CHECK(page_try(2885, 9675, 2965.0 / 2885.0 - 1.0, 0.0, 0.0, 3000) == 0);
+	CHECK(page_try(2965, 9675, 2885.0 / 2965.0 - 1.0, 0.0, 0.0, 3000) == 0);
 	// Each station's decoder against the others' pages: only its own
 	for (unsigned p = 0; p < sizeof pairs / sizeof pairs[0]; p++) {
 		for (unsigned q = 0; q < sizeof pairs / sizeof pairs[0]; q++) {

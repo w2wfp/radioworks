@@ -234,6 +234,13 @@ enum { AIR_HEARD_NONE, AIR_HEARD_PENDING, AIR_HEARD_PLAYED, AIR_HEARD_OTHER };
 
 static const uint32_t vfo_start_hz[] = { 146520000, 145500000, 446000000, 433500000 };
 
+// A page's tones going out (none without the pager)
+#if CONFIG_PAGER
+#define PAGE_ON(sm)	((sm)->page_on)
+#else
+#define PAGE_ON(sm)	false
+#endif
+
 // Used ahead of their definitions by the emergency and trunking code
 static void ptt_down(radio_sm_t *sm, uint32_t now_ms);
 static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms);
@@ -11397,7 +11404,7 @@ static bool mdc_burst_start(radio_sm_t *sm, bool release)
 {
 	uint16_t id = sm->mdc_id;
 	if (id == 0 || sm->view.ch.mode != RADIO_MODE_FM || board.afsk == NULL || board.afsk->tx_gen_start == NULL ||
-	    sm->host_audio || sm->page_on || sm->mdc_tx != 0) {
+	    sm->host_audio || PAGE_ON(sm) || sm->mdc_tx != 0) {
 		return false;
 	}
 	if (release) {

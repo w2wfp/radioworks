@@ -15,9 +15,9 @@
 #include "radio/beep.h"	// beep_seg_t
 #if CONFIG_PAGER
 #include "radio/pager.h"	// PAGER_STEPS_MAX
-#if CONFIG_MDC
-#include "mdc/mdc1200.h"	// mdc_gen_t, the burst a transmission keys
 #endif
+#if CONFIG_MDC
+#include "mdc/mdc1200.h"	// mdc_gen_t, the burst a transmission keys (MDC is on without the pager too)
 #endif
 #include "radio/sigtone.h"	// SIG_STEPS
 #if CONFIG_APRS
@@ -366,6 +366,11 @@ typedef struct {
 	uint8_t wake_seen;		// dmr_call_view_t.wake_sent last seen
 	bool led_timed;			// a timed signal was showing at the last outputs(): the tick keeps calling it
 	bool hotspot;			// hotspot mode: the host link owns the modem
+	// A safe start (crash-log.md): a crash that repeated, or the safe start key held at power-on. The VFO on its default,
+	// saved at once so the position that crashed is gone for good; this release's two engines stay off, a channel's
+	// page bank and a Capacity Plus system, so a fault in either cannot keep the radio from starting. The next start is
+	// a normal one
+	bool safe_start;
 #if CONFIG_AIR
 	// An air-framed mode (P25, NXDN; radio_air.h)
 	bool air_tx;			// a transmission runs in the engine (from prepare until it is done and cleared)
@@ -634,11 +639,6 @@ typedef struct {
 	uint32_t t3_tune_ms;
 	uint8_t t3_send_burst[1 + T3_UDT_BLOCKS_MAX][T3_CSBK_BYTES];
 	uint32_t t3_now;		// the clock at the last t3_tick (for the data service's start, which has none)
-	// A safe start (crash-log.md): a crash that repeated, or the safe start key held at power-on. The VFO on its default,
-	// saved at once so the position that crashed is gone for good; this release's two engines stay off, a channel's
-	// page bank and a Capacity Plus system, so a fault in either cannot keep the radio from starting. The next start is
-	// a normal one
-	bool safe_start;
 	// A Capacity Plus system (docs/spec/dmr-capacity-plus.md): the follower engine on this channel, never beside t3_on
 	bool cp_on;
 	uint8_t cp_sys;		// the system record it runs

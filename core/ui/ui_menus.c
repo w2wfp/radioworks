@@ -91,7 +91,7 @@ static bool hub_has_last(void)
 
 // W2WFP's Pager is the last entry of the hub, always: paging is built end to end (paging.md 2.2's FM audio route feeds
 // the decoder, and the CPS offers the Paging tab), so the menu offers it whether or not this codeplug has a pager yet
-static bool hub_has_pager(void) { return true; }
+static bool hub_has_pager(void) { return CONFIG_PAGER != 0; }
 
 static uint16_t hub_count(void)
 {
@@ -131,7 +131,11 @@ static void hub_item(uint16_t i, ui_item_t *it)
 static void hub_select(uint16_t i, bool hold)
 {
 	static const uint8_t scr[] = { SCR_RECENT, SCR_CONTACTS, SCR_MESSAGES, SCR_RECENT, SCR_ZONES, SCR_CHANNELS,
-				       SCR_TOOLS, SCR_SETTINGS, SCR_PAGER_SEND };
+				       SCR_TOOLS, SCR_SETTINGS,
+#if CONFIG_PAGER
+				       SCR_PAGER_SEND,	// a build without the pager has no such entry (hub_has_pager)
+#endif
+	};
 	(void)hold;
 	uint8_t e = hub_entry(i);
 	if (e == HUB_LAST_CALLER) {

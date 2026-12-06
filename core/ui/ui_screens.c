@@ -4729,10 +4729,13 @@ void ui_w2_facts(const radio_view_t *v, const ui_state_t *s, ui_w2_facts_t *f)
 		f->color = ui_svc_w2_color(src, false);
 		if (f->color == 0)
 			f->color = ui_svc_w2_color(dst, group);
+#if CONFIG_MDC
 		if (mdc)
 			mdc_who(f->who, sizeof f->who, name, (uint16_t)src);
 		else
+#endif
 			w2_who(f->who, sizeof f->who, name, src);
+		(void)mdc;
 		if (!group || (dst != 0 && !hide_tg))
 			w2_target(f->target, sizeof f->target, dst, dst_name, group, s->w2_tg);
 	} else if (f->tx) {
@@ -4752,10 +4755,13 @@ void ui_w2_facts(const radio_view_t *v, const ui_state_t *s, ui_w2_facts_t *f)
 #endif
 		if (own == 0)
 			own = v->ch.dmr_id != 0 ? v->ch.dmr_id : codeplug_dmr_id();
+#if CONFIG_MDC
 		if (own_mdc)
 			mdc_who(f->who, sizeof f->who, NULL, (uint16_t)own);
 		else
+#endif
 			w2_who(f->who, sizeof f->who, NULL, own);
+		(void)own_mdc;
 		if (talk != 0 && (!talk_group || !hide_tg))
 			w2_target(f->target, sizeof f->target, talk, talk_name, talk_group, s->w2_tg);
 	}

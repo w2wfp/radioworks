@@ -210,8 +210,8 @@ the task snapshot) reads as no record.
 | 4 | version u16, size u16 | 2, 256 |
 | 8 | arch u8 | 1 Cortex-M4, 2 CK803S |
 | 9 | kind u8 | section 1 |
-| 10 | flags u8 | bit 0 in an interrupt handler, 1 the build had local changes, 2 `stack` is valid, 3 seen (shown or dismissed), 4 sent |
-| 11 | count u8 | crashes in a row of this build nobody looked at: 1 the first; counts up while the record before is unseen and from the same build, saturates at 255 |
+| 10 | flags u8 | bit 0 in an interrupt handler, 1 the build had local changes, 2 `stack` is valid, 3 seen (shown or dismissed), 4 sent, 5 a start after it ran 2 minutes (`CRASH_F_RAN`: the run of crashes is over) |
+| 11 | count u8 | crashes in a row of this build: 1 the first; counts up while the record before is from the same build and no start since ran `CRASH_CLEAN_RUN_MS` (2 min, flag bit 5), seen or not, saturates at 255 |
 | 12 | cause u32 | section 1 |
 | 16 | pc, lr, sp, psr u32 | where; the return address; the stack pointer before the exception; CM4 the stacked xPSR, CK803 EPSR |
 | 32 | r[14] u32 | r0-r13 (CM4: r0-r12, `r[13]` = EXC_RETURN) |
@@ -226,7 +226,24 @@ the task snapshot) reads as no record.
 
 A store that fails any of magic, version, size or CRC holds no record (power-on contents). `crash_init()` copies a
 valid record at start-up, before the tasks start; `crash_mark()` sets the seen and sent flags in both copies;
-`crash_clear()` forgets it. A new crash overwrites the store.
+`crash_clear()` forgets it. A new crash overwrites the store. `crash_alive()` (the watchdog's tick) sets bit 5 once the
+start has run `CRASH_CLEAN_RUN_MS`.
+
+### 3.1 Safe start
+
+A start is a **safe start** when either holds (`core/radio/radio_task.c`, before `radio_sm_init`):
+
+| Trigger | Condition |
+|---|---|
+| Crashes in a row | the record is of this build, without bit 5, and its count is at least `RADIO_SAFE_AFTER_CRASHES` (2) |
+| The safe start key | the board's last side key (`board.side_keys`) held at power-on, PTT not held (`radio_boot_key_safe`) |
+
+Opening the Crash log screen (bit 3) does not end the run: before 1.9.10 it restarted the count, so a user who looked
+at the crash to report it disarmed the safe start. A safe start enters the VFO on the build's default frequency,
+never restores the saved channel or VFO, saves that VFO as the position at once (so a power cycle doesn't bring the
+crash back), and keeps the pager bank and the Capacity Plus engine off until the next start. The record lives in RAM a
+power cut clears (3), so the first start after a flash is never safe by the count; the key is the rescue that needs
+no record.
 
 ## 4. The packed report
 

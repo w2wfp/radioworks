@@ -45,9 +45,8 @@ The tones live in the voice band, so there is one decoder and every mode feeds i
 
 Each path calls `pager_audio()` only when `pager_on()`: a channel with no pager costs one branch per block.
 
-The decoder works on a 200 ms window. That is coarse for timing and necessary for pitch: the plan's closest tones
-(group 3: 288.5 and 296.5 Hz) are 8 Hz apart, and a 20 ms window cannot tell them apart at all. A page's tones last
-a second or more, so 200 ms still measures them.
+The decoder measures each tone over 40 of its own cycles (7): long enough to tell the plan's closest tones apart
+(group 3: 288.5 and 296.5 Hz, 2.7 % apart), short enough to forgive a sender that is up to 2 % off.
 
 The length a pager was programmed with is what **this** radio sends, not what the radio that sent the page must send:
 a Kenwood, a Minitor, another DM-32 or a console sends its own lengths, and 1.0 s of tone A then 2.0 s of tone B is as
@@ -324,11 +323,20 @@ speaker as the last tone ends, so the operator hears what went out.
 
 ## 7. The decoder
 
-Per 200 ms window, one Goertzel bin per tone the page has (two, three or four) over the window, plus the window's
-total energy. A tone is
-**present** when its bin holds at least 40% of the window's energy: a page is one loud tone, so a bin that does not
-dominate is speech or noise. That share is what makes the decoder independent of the level, which matters on a
-digital channel where the vocoder's gain moves.
+Each tone the page has (two, three or four) has its own window of `PAGER_CYCLES` (40) of its cycles, and three
+Goertzel bins over it: on the tone and `PAGER_SPREAD_PPM` (1 %) either side, plus the window's total energy. A tone is
+**present** when its best bin holds at least 30 % of the window's energy (`PAGER_SHARE_Q16`): a page is one loud tone,
+so a bin that does not dominate is speech or noise. That share is what makes the decoder independent of the level,
+which matters on a digital channel where the vocoder's gain moves. The sequence below is decided every 50 ms
+(`PAGER_TICK_MS`) from each tone's last full window.
+
+| Tone off its programmed frequency | Heard |
+|---|---|
+| up to 2 % (an encoder's error, a console, a figure rounded in a CPS) | yes, with noise 3 dB under it too |
+| 3.5 % or more (another tone of the plan) | no |
+
+Until 1.9.10 a tone had one bin over a fixed 200 ms window: 5 Hz wide, so a tone 0.5 % off fell in the bin's null and
+real pages went unheard (`pagerTest` test_tolerance has the pairs).
 
 | State | Leaves it when |
 |---|---|
@@ -337,7 +345,7 @@ digital channel where the vocoder's gain moves.
 | B | the page's last tone has run its length: matched. No tone for 300 ms: back to idle. Between two tones: 2 s once the one being waited on has run its length (`PAGER_AB_WINDOW_MS`) |
 | matched | `pager_rx_take` (the radio task's), and the alert starts |
 
-Each tone's length is taken 200 ms short, because no sender's timing is exact and a page one window short of its
+Each tone's length is taken 50 ms short, because no sender's timing is exact and a page one window short of its
 nominal length is still a page. A tone present for less than its length is not. The tone being listened for keeps
 counting while the next one is waited for, so a page whose tones are a window apart still matches, and a page that
 stops before its last tone never does.

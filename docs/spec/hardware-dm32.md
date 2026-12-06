@@ -1094,10 +1094,16 @@ is 0x0140 as well, but 1.8.0 took AM there without a signal ever being heard thr
 so `rx_am` refuses it on that section again (`rx_tune`'s `rf_b`; 8.10) and an air band channel there is FM receive. The gain loop (`fd6818_agc_step`) runs at each status poll, so its hold counts polls; it starts from
 full gain at each AM tune and writes 0x13 only when the gain changes. The squelch works on noise_sq plus 17 (`fd6818_am_noise`): level 1 opens under 47, as the chip's own
 squelch does, and each level is 3 dB tighter; the factory rows are not read. The RSSI shown adds the gain the loop took
-off back. The RDA5807M runs through the shared HR_C7000 glue (`platform/hrc7000/bcast_hrc.c`)
-on PTA25 / PTA26 with no enable pin; its audio path turns the amplifier on and leaves the speaker source alone (B4).
-The air band is an RX-only band of 108-137 MHz (`RADIO_AM_LO_HZ` to `RADIO_AM_HI_HZ`, overlapping the VHF transmit
-band's 136 MHz start; the core refuses to transmit there) and the broadcast range 65-108 MHz in `boards/dm32/board.c`.
+off back. The air band is an RX-only band of 108-137 MHz (`RADIO_AM_LO_HZ` to `RADIO_AM_HI_HZ`, overlapping the VHF
+transmit band's 136 MHz start; the core refuses to transmit there).
+
+**65-108 MHz is withdrawn (W2WFP 1.9.10).** Radios tuned into an FM broadcast station (1.9.7) locked up and started
+again into the station, forever. 1.9.8 stopped bringing up the RDA5807M (`board.bcast` NULL, nothing drives PTA25 /
+PTA26) and the radios still looped, so the second receiver is not proven to be the cause: the FD6818 receiving there
+is just as suspect. Until a radio on the bench shows what crashes (its crash summary names the address and task), the
+band is not in `boards/dm32/board.c`'s table at all: `board_in_band` refuses it, a saved channel or VFO there is
+passed over at power-on (`radio_sm_init`, w2wfp.md 46), and nothing tunes either receiver there. Put it back with the
+crash understood and a HIL test that tunes the band and stays up.
 
 **Where the gain loop settles.** Measured on a DM-32UV (rf A): a steady AM carrier from the SDR bench at four levels
 10 dB apart (30 dB in all) (on a 2 m frequency, which a bench build received as AM: same set-up and VHF path), 0x67 read over the
@@ -1477,7 +1483,7 @@ Back up the program flash (1 MB) and the data flash (16 MB) before flashing anyt
 | Chip | Where | Notes |
 |---|---|---|
 | ALPU-MP | I2C0 on PTA5/PTA6 | AES-128 copy-protection authenticator (datasheet ALPU-MP v2.16). The original firmware may check it; RadioFoundry does not need it |
-| RDA5807M | PTA25/26 | broadcast FM receiver; RadioFoundry drives it (8.7) |
+| RDA5807M | PTA25/26 | broadcast FM receiver; not driven since 1.9.8, and the band withdrawn in 1.9.10 (8.7) |
 
 ---
 
