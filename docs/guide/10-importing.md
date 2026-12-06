@@ -117,7 +117,7 @@ the rows are added.
 
 ## Size limits
 
-The radio holds 1024 channels, 1024 contacts and 68 zones, and trunked sites and talkgroups share a 4 KB settings area.
+The radio holds 1024 channels, 1024 contacts and 68 zones, and trunked sites and talkgroups share an 8 KB settings area (about 500 talkgroups).
 A very large system may not fit whole. The preview warns you first. The import never fails: it leaves out the last
 talkgroups and tells you how many.
 

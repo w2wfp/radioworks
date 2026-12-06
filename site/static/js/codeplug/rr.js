@@ -22,7 +22,7 @@ import { parse as parseCsv, stringify as toCsv, detect as detectTable, importTab
 import { parseTone } from "./fields.js";
 import { LIMITS, ZONE_EXT_CH, zoneLayout } from "./records.js";
 import { encode, listenBand, newChannel, newContact, numberAll, radioBandOk } from "./model.js";
-import { decodeArea, KV_HDR, KV_SIZE } from "./kv.js";
+import { decodeArea, KV_ROOM } from "./kv.js";
 import { MODE_LIMITS, newSystem, setKind, syncModes } from "./channelmodes.js";
 import { NAC_ANY } from "./mode_p25.js";
 import { T3_CHANS, T3_CTRL } from "./mode_t3.js";
@@ -489,7 +489,7 @@ function importTalkgroups(m, p, o, note) {
 
 // The settings area (kv.js) holds the trunked system's sites and control channels and a record per talkgroup channel.
 // What a save would use of it (null: more than it holds, the save would fail), and the most it holds
-const AREA_MAX = KV_SIZE - KV_HDR;
+const AREA_MAX = KV_ROOM;	// the area and its continuation (codeplug-settings.md 2.4)
 function areaUse(m) {
 	try {
 		return decodeArea(encode(m).bytes).entries.reduce((n, e) => n + 4 + e.value.length, 0);

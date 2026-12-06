@@ -391,7 +391,7 @@ talkgroup channels join the zone of their category's name while it has room.
 update leaves the system's transmit setting as it was.
 
 **Limits.** The sites and control channels go into the radio's mode entries (256, shared by all systems) and, with the
-talkgroup channels, into the settings area (4 KB): a site takes about 28 bytes, a control channel 18, a talkgroup channel
+talkgroup channels, into the settings area (8 KB with its continuation, codeplug-settings.md 2.4): a site takes about 28 bytes, a control channel 18, a talkgroup channel
 11. Sites get at most half of the free area when the talkgroups need the rest. If the result still doesn't fit (a save is
 tried), the last talkgroups are left out, and their new contacts with them, then the last sites. Channels (1024),
 contacts (1024) and zones (68) stop at their limits. Everything left out is counted in the result; the import never fails
@@ -471,13 +471,13 @@ sites is still refused.
 
 ### 17.4 A big system: its categories picked (1.9.10)
 
-The settings area (4 KB) holds about 250 trunked talkgroup channels besides the system itself. A region's system page
-holds more (CNYICC: 8 sites, about 800 talkgroups, half of them Phase II). On a system page with two or more
+The settings area and its continuation (8 KB, codeplug-settings.md 2.4; 4 KB and about 250 talkgroup channels
+before 1.9.10) hold about 500 trunked talkgroup channels besides the system itself. A region's system page can hold
+more (CNYICC: 8 sites, about 800 talkgroups, half of them Phase II; its 420 Phase 1 talkgroups fit whole). On a system page with two or more
 categories the dialog lists them with a checkbox each and how many talkgroups in each the radio can hear (Phase 1,
 and not encrypted unless that box is unticked). Only the ticked categories are previewed and imported; the "too big"
 warning, if any, says to untick until it clears. Phase II (TDMA) talkgroups are counted and left out, as before: the
-radio can't decode TDMA voice. A larger area (the continuation sector, codeplug-settings.md 2.4) is what would take a
-whole region.
+radio can't decode TDMA voice.
 
 ## 18. Scan lists
 

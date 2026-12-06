@@ -10,6 +10,8 @@
 #include "codeplug/codeplug.h"	// CODEPLUG_DMR_ID_MAX
 
 #define CODEPLUG_KV_ADDR	0xE000u		// in the EEPROM image: one STORAGE_SECTOR
+#define CODEPLUG_KV_CONT	0xF000u		// its continuation (spec 2.4), named by the area's header bytes 12-15
+#define CODEPLUG_KV_LINK	12u		// the header offset of the continuation's address
 #define CODEPLUG_KV_MAGIC	0x564B4652u	// bytes 52 46 4B 56, "RFKV"
 #define CODEPLUG_KV_VERSION	1u
 #define CODEPLUG_KV_HDR		16u		// the header length this version writes
@@ -209,13 +211,15 @@ static inline bool codeplug_kv_id(const uint8_t *v, int n, uint32_t *id)
 // area is checked whole once, at the first codeplug_kv_next; each later call reads only its header again, and the walk
 // ends if the area changed under it. On the caller's stack, set up by codeplug_kv_begin
 typedef struct {
-	uint32_t crc;		// the header as checked: data CRC, data length, header length (0 until checked)
-	uint16_t len;
-	uint8_t hdr;
+	uint32_t crc[2];	// each sector's header as checked: data CRC, data length, header length (hdr[0] 0 until
+	uint16_t len[2];	// checked, hdr[1] 0: no continuation). [0] the area, [1] its continuation (spec 2.4)
+	uint8_t hdr[2];
+	uint8_t sec;		// the sector walked
 	uint8_t done;
-	uint16_t at;		// the next entry, from the data's start
-	uint16_t first;		// the first entry in range (CODEPLUG_KV_NONE: none yet), where a duplicate check starts
+	uint16_t at;		// the next entry, from the sector's data start
+	uint16_t first;		// the sector's first entry in range (CODEPLUG_KV_NONE: none yet), where a duplicate check starts
 	uint16_t lo, hi;
+	uint8_t any0;		// an entry in range in the area: the continuation's are checked against it
 } codeplug_kv_cursor_t;
 #define CODEPLUG_KV_NONE	0xFFFFu
 void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi);

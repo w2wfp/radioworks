@@ -1688,7 +1688,7 @@ test("Capacity Plus: an address above 255 can't be followed, and Connect Plus is
 	assert.throws(() => importRrSystem(empty(), conplus), (e) => e instanceof RrError && e.code === "trunk_dmr");
 });
 
-test("a region's system page (8 sites, 840 talkgroups, Phase 1 and 2 mixed): its categories picked to fit the settings area", async () => {
+test("a region's system page (8 sites, 840 talkgroups, Phase 1 and 2 mixed): whole, or its categories picked", async () => {
 	const { parseRrSystem, previewRrSystem, importRrSystem } = await import("../static/js/codeplug/rr.js");
 	const { empty, encode, decode } = await import("../static/js/codeplug/model.js");
 	const L = ["System Name:\tCentral New York Interoperable Communications Consortium (CNYICC)", "System Type:\tProject 25 Phase II",
@@ -1714,7 +1714,14 @@ test("a region's system page (8 sites, 840 talkgroups, Phase 1 and 2 mixed): its
 	const all = previewRrSystem(sp, { skipEncrypted: false });
 	assert.equal(all.phase2, 420, "TDMA talkgroups: counted, never imported");
 	assert.equal(all.talkgroups, 420);
-	assert.equal(all.fits, false, "every Phase 1 talkgroup of the region is past the 4 KB area");
+	assert.equal(all.fits, true, "every Phase 1 talkgroup of the region fits the area and its continuation");
+	const whole = empty();
+	const rw = importRrSystem(whole, sp, { skipEncrypted: false });
+	assert.equal(rw.counts.channels, 420, "the whole region");
+	assert.ok(!rw.notes.some((n) => n.code === "area_full"));
+	const back = decode(encode(whole));
+	assert.equal(back.channels.length, 420);
+	assert.equal(back.channels.filter((c) => c.kind).length, 420, "every channel's tag read back, the continuation's too");
 	// What the dialog's category boxes hand the importer: the page with the sections ticked
 	const pick = (names) => ({ ...sp, talkgroups: { ...sp.talkgroups, sections: sp.talkgroups.sections.filter((x) => names.includes(x.name.trim())) } });
 	const some = pick(["Interop", "Onondaga Law", "Onondaga Fire", "Madison"]);

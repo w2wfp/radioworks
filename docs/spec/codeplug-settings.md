@@ -14,7 +14,7 @@ Code: `core/codeplug/codeplug_kv.c` (the area), `core/codeplug/codeplug_keys.c` 
 
 | | |
 |---|---|
-| EEPROM image | 0xE000-0xEFFF: one 4 KB sector, the erase unit (`STORAGE_SECTOR`) |
+| EEPROM image | 0xE000-0xEFFF: one 4 KB sector, the erase unit (`STORAGE_SECTOR`); its continuation at 0xF000-0xFFFF (2.4) |
 | On the wire | as the EEPROM image ([open-firmware-cps.md](open-firmware-cps.md) 7.1): the same address on the STM32 mapping |
 
 Why there:
@@ -23,8 +23,8 @@ Why there:
 - qdmr and the Codeplug Editor transfer the EEPROM image up to 0xB000 and keep the bytes they don't decode. qdmr never
   reads or writes the area.
 - Room on both sides. The open-firmware layout, if it grows, grows up from the zone table: 0xB000-0xDFFF (12 KB) is
-  left for that, so the area isn't the first thing a longer zone table meets. 0xF000-0xFFFF is left for the area's
-  first continuation (2.4).
+  left for that, so the area isn't the first thing a longer zone table meets. 0xF000-0xFFFF is the area's
+  continuation (2.4).
 - The settings store, the journal, the calibration and the native area are elsewhere on every board.
 - Factory reset doesn't touch the open-firmware image, so it keeps the area too.
 - One sector: an edit is one journaled sector rewrite ([settings-store.md](settings-store.md) 4). A power cut leaves
@@ -46,7 +46,7 @@ All values are little endian.
 | 5 | 1 | Header length: 16. Entries start here, so a later version can add header fields that older readers skip |
 | 6 | 2 | Data length: the bytes of entries after the header, at most 4096 minus the header length |
 | 8 | 4 | CRC-32 of the entries (IEEE 802.3, reflected, as `storage_crc32`) |
-| 12 | 4 | Reserved for the continuation (2.4): 0 in a new area, kept as found by a rewrite, not checked by version 1 |
+| 12 | 4 | The continuation's offset in the EEPROM image (2.4), 0 = none. Not in the CRC; a reader before 1.9.10 ignores it |
 
 The version changes only if the entry framing changes so that a version 1 reader would misread it. A reader that
 finds a later version reads the area as empty and refuses to write it, so it never destroys a newer area. Version 0
@@ -78,17 +78,26 @@ tool's bytes, a write cut short outside the journal) reads as an empty area. No 
 | bad | anything else, version 0 included | no key | yes: a new area, the old bytes dropped |
 | newer | our magic and a version above 1 | no key | never, by the radio or a tool (6) |
 
-### 2.4 Continuation (reserved, not built)
+### 2.4 Continuation (W2WFP 1.9.10)
 
-When 4 KB isn't enough, the reserved header bytes 12-15 will name a continuation: another sector with the same
-header and entry format, holding more entries. The bytes give the continuation's offset in the EEPROM image (u32, a
-multiple of 4096; 0 = none), not a fixed address. The first continuation is meant for 0xF000. A continuation's own
-bytes 12-15 name the next one, so later sectors can go wherever the image map has room, with no version change.
+When 4 KB isn't enough, the header bytes 12-15 name a continuation: another sector with the same header and entry
+format, holding more entries. The bytes give the continuation's offset in the EEPROM image (u32, a multiple of 4096;
+0 = none), not a fixed address. This version reads and writes one continuation, at 0xF000; a link to anything else
+is kept as found and not followed. A continuation's own bytes 12-15 are 0. They are not in the CRC (2.1: the CRC
+covers the entries), so the link is set without touching them.
 
-A reader takes a key from the first sector before any continuation, and from a continuation before the one it
-names. A version 1 reader of today ignores the reserved bytes, so it sees only the first sector: keys that live only
-in a continuation read as absent, and the radio keeps its own values (4). A writer that doesn't know the
-continuation keeps the reserved bytes and the header length as it found them.
+| Rule | |
+|---|---|
+| Valid | the area is valid, names 0xF000, and that sector is valid by 2.3. Otherwise there is no continuation |
+| Read | a key's entry in the area counts before one in the continuation |
+| Write (editor) | each entry goes to the area while it fits there, the rest to the continuation (`kv.js` `encodeSectors`). A result that fits in the area alone drops the link and erases the continuation |
+| Write (firmware) | a key only the continuation holds is set there; any other set goes to the area, and one that doesn't fit there goes to the continuation, removed from the area. A remove reaches both. The continuation is written first and the area after it, so a power cut between leaves the area's old entry in force |
+| Full | both sectors full: the write is refused, nothing written |
+| Transfers | the editor reads and writes 0xE000-0xFFFF. A raw write keeps a newer continuation, and a valid one against bytes that are no area; an erased sector is taken (6) |
+
+A reader of only the area (firmware or editor before 1.9.10) sees its keys and none of the continuation's: those read
+as absent, and the radio keeps its own values (4). A channel tag absent that way leaves its channel the safe stand-in
+(channel-modes.md 2.3).
 
 ## 3. Keys
 
