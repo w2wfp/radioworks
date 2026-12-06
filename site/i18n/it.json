@@ -2400,5 +2400,10 @@
  "editor.w2.dst_off": "No (ora solare tutto l'anno)",
  "editor.w2.dst_us": "USA / Canada",
  "editor.w2.dst_eu": "Europa",
- "editor.w2.dst_help": "La radio sposta l'orologio avanti e indietro di un'ora nelle date della regola, dalla data del GPS. Zulu non cambia."
+ "editor.w2.dst_help": "La radio sposta l'orologio avanti e indietro di un'ora nelle date della regola, dalla data del GPS. Zulu non cambia.",
+ "editor.rr.cats.title": "Categorie da importare (gruppi ascoltabili in ciascuna):",
+ "editor.rr.cats.all": "Tutte",
+ "editor.rr.cats.none": "Nessuna",
+ "editor.rr.sys.too_big_cats": "Quanto selezionato supera la capacità della radio: entrano i primi siti e gruppi e il resto resta fuori. Deseleziona le categorie (contee, enti) che non ti servono finché l'avviso non scompare.",
+ "editor.rr.sys.phase2": "Fase II: questa radio non decodifica la voce di Fase II (TDMA), quindi i {n} gruppi TDMA vengono esclusi. Quelli di Fase 1 (FDMA) vengono importati e si possono ascoltare."
 }

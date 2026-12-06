@@ -1687,3 +1687,42 @@ test("Capacity Plus: an address above 255 can't be followed, and Connect Plus is
 	assert.equal(conplus.proto, "dmr");
 	assert.throws(() => importRrSystem(empty(), conplus), (e) => e instanceof RrError && e.code === "trunk_dmr");
 });
+
+test("a region's system page (8 sites, 840 talkgroups, Phase 1 and 2 mixed): its categories picked to fit the settings area", async () => {
+	const { parseRrSystem, previewRrSystem, importRrSystem } = await import("../static/js/codeplug/rr.js");
+	const { empty, encode, decode } = await import("../static/js/codeplug/model.js");
+	const L = ["System Name:\tCentral New York Interoperable Communications Consortium (CNYICC)", "System Type:\tProject 25 Phase II",
+		"System Voice:\tAPCO-25 Common Air Interface Exclusive", "System ID:\tSysid: 2AE WACN: BEE00", "", "Sites and Frequencies", "?",
+		T("Frequencies", "")];
+	["Onondaga", "Madison", "Cayuga", "Oswego", "Oneida", "Jefferson", "Broome East", "Broome West"].forEach((n, i) => {
+		L.push(T("1 (1)", `00${i + 1} (1)`, "2A" + i, `${n} Simulcast`, n, ""), "8 freqs · 4 control");
+		for (let k = 0; k < 8; k++) {
+			L.push((460.0125 + 0.0125 * (i * 8 + k)).toFixed(4));
+			if (k < 4) L.push("Ctrl");
+		}
+	});
+	const cats = ["Interop", "Onondaga Law", "Onondaga Fire", "Madison", "Cayuga", "Oswego", "Oneida", "Jefferson", "Broome",
+		"NYS", "Hospitals", "Schools"];
+	let id = 1000;
+	for (const c of cats) {
+		L.push(c + " ", "Copy ", T("DEC ", "MODE ", "ALPHA TAG", "DESCRIPTION", "TAG"));
+		for (let j = 0; j < 70; j++) L.push(T(String(id++), ["D", "T", "DE", "TE"][(j * 7 + c.length) % 4], `${c.slice(0, 6)} ${j}`, `${c} ${j}`, "Law"));
+	}
+	const sp = parseRrSystem(L.join("\r\n"));
+	assert.equal(sp.sites.length, 8);
+	assert.equal(sp.talkgroups.sections.length, 12);
+	const all = previewRrSystem(sp, { skipEncrypted: false });
+	assert.equal(all.phase2, 420, "TDMA talkgroups: counted, never imported");
+	assert.equal(all.talkgroups, 420);
+	assert.equal(all.fits, false, "every Phase 1 talkgroup of the region is past the 4 KB area");
+	// What the dialog's category boxes hand the importer: the page with the sections ticked
+	const pick = (names) => ({ ...sp, talkgroups: { ...sp.talkgroups, sections: sp.talkgroups.sections.filter((x) => names.includes(x.name.trim())) } });
+	const some = pick(["Interop", "Onondaga Law", "Onondaga Fire", "Madison"]);
+	assert.equal(previewRrSystem(some, { skipEncrypted: false }).fits, true);
+	const m = empty();
+	const r = importRrSystem(m, some, { skipEncrypted: false });
+	assert.equal(r.counts.channels, 140, "every Phase 1 talkgroup of the four categories");
+	assert.ok(!r.notes.some((n) => n.code === "area_full"));
+	assert.equal(decode(encode(m)).channels.length, 140);
+});
+

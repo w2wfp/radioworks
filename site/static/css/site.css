@@ -842,6 +842,10 @@ abbr.gl:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; bo
 .w2-rr-paste { width: 100%; min-width: min(640px, 80vw); font: 12px/1.35 ui-monospace, Consolas, monospace; white-space: pre; }
 .w2-rr-sys p { margin: 0.2rem 0; }
 .w2-rr-sys p.notice { margin: 0.4rem 0; }
+.w2-rr-cats p { margin: 0.4rem 0 0.2rem; }
+.w2-rr-cats .linkish { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }
+.w2-rr-cat-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0.15rem 1rem; max-height: 12rem;
+	overflow: auto; border: 1px solid var(--line, #ddd); border-radius: 4px; padding: 0.4rem 0.6rem; }
 /* W2WFP: the Talkgroups and Contacts trees (editor/talkgroups.js, w2wfp.md 37) */
 .w2-tree-rows { display: flex; flex-direction: column; gap: 2px; }
 .w2-tree-row { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; font: inherit; padding: 5px 8px;

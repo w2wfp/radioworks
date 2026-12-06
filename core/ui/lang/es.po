@@ -623,6 +623,11 @@ msgid "No actions here"
 msgstr "Sin acciones aquí"
 
 #: core/ui/ui_app.c
+msgctxt "PAGER_TOAST_CLEARED"
+msgid "Page cleared"
+msgstr "Aviso borrado"
+
+#: core/ui/ui_app.c
 msgctxt "EMERG_TOAST_ACKNOWLEDGED"
 msgid "Emergency acknowledged"
 msgstr "Emergencia confirmada"
@@ -1583,6 +1588,11 @@ msgid "Zones"
 msgstr "Zonas"
 
 #: core/ui/ui_menus.c
+msgctxt "TITLE_PAGER"
+msgid "Pager"
+msgstr "Aviso"
+
+#: core/ui/ui_menus.c
 msgctxt "HUB_VALUE_NEW"
 msgid " new"
 msgstr " nuevos"
@@ -1596,11 +1606,6 @@ msgstr "Escaneando"
 msgctxt "WHY_CHANNELS_NOT_IN_BUILD"
 msgid "Channels: not in this build"
 msgstr "Canales: no disponible"
-
-#: core/ui/ui_menus.c
-msgctxt "HINT_1_7_OPEN_BACK"
-msgid "1-7 open  Back"
-msgstr "1-7 abrir  Atrás"
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_1_8_OPEN_BACK"
@@ -4153,6 +4158,26 @@ msgid "Mic AGC"
 msgstr "AGC mic"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_MIC_GAIN_FM"
+msgid "Mic gain FM"
+msgstr "Ganancia mic FM"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_MIC_GAIN_DMR"
+msgid "Mic gain DMR"
+msgstr "Ganancia mic DMR"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_MIC_GAIN_NXDN"
+msgid "Mic gain NXDN"
+msgstr "Ganancia mic NXDN"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_MIC_GAIN_P25"
+msgid "Mic gain P25"
+msgstr "Ganancia mic P25"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_MIC_NOISE_REDUCTION"
 msgid "Mic noise reduction"
 msgstr "Reducción ruido mic"
@@ -4691,6 +4716,46 @@ msgstr "Escaneo detenido aquí"
 msgctxt "SCAN_TOAST_LISTS_USE_QDMR"
 msgid "Edit scan lists in qdmr"
 msgstr "Edita listas de escaneo en qdmr"
+
+#: core/ui/ui_menus.c
+msgctxt "PAGER_ROW_NONE"
+msgid "Pager"
+msgstr "Aviso"
+
+#: core/ui/ui_menus.c
+msgctxt "PAGER_ROW_CONFIRM"
+msgid "OK again to send"
+msgstr "OK otra vez: enviar"
+
+#: core/ui/ui_menus.c
+msgctxt "PAGER_TOAST_NONE"
+msgid "No pagers: build them in the CPS"
+msgstr "Sin avisos: créelos en el CPS"
+
+#: core/ui/ui_menus.c
+msgctxt "PAGER_TOAST_SENT"
+msgid "Page sent"
+msgstr "Aviso enviado"
+
+#: core/ui/ui_menus.c
+msgctxt "PAGER_TOAST_RX_ONLY"
+msgid "Receive only: no page"
+msgstr "Solo recepción: sin aviso"
+
+#: core/ui/ui_menus.c
+msgctxt "PAGER_TOAST_INHIBITED"
+msgid "TX inhibited"
+msgstr "TX inhibida"
+
+#: core/ui/ui_menus.c
+msgctxt "PAGER_TOAST_NOT_FM"
+msgid "A page goes out on FM"
+msgstr "Un aviso sale en FM"
+
+#: core/ui/ui_menus.c
+msgctxt "PAGER_SEND_HINT"
+msgid "OK twice to send  Back"
+msgstr "OK dos veces envía  Atrás"
 
 #: core/ui/ui_menus.c
 msgctxt "LANG_VALUE_IN_USE"
@@ -5616,6 +5681,21 @@ msgstr "EMERGENCIA"
 msgctxt "EMERG_HINT"
 msgid "OK acknowledge  Back hide"
 msgstr "OK aceptar  Atrás"
+
+#: core/ui/ui_screens.c
+msgctxt "PAGER_WORD"
+msgid "PAGE"
+msgstr "AVISO"
+
+#: core/ui/ui_screens.c
+msgctxt "PAGER_NO_NAME"
+msgid "Page heard"
+msgstr "Aviso recibido"
+
+#: core/ui/ui_screens.c
+msgctxt "PAGER_HINT"
+msgid "OK or Back ends it"
+msgstr "OK o Atrás lo termina"
 
 #: core/ui/ui_screens.c
 msgctxt "VOL_LABEL_SHORT"

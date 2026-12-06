@@ -2400,5 +2400,10 @@
  "editor.w2.dst_off": "关（全年标准时间）",
  "editor.w2.dst_us": "美国 / 加拿大",
  "editor.w2.dst_eu": "欧洲",
- "editor.w2.dst_help": "电台根据 GPS 日期，在规则日期把时钟拨快或拨回一小时。Zulu 不变。"
+ "editor.w2.dst_help": "电台根据 GPS 日期，在规则日期把时钟拨快或拨回一小时。Zulu 不变。",
+ "editor.rr.cats.title": "要导入的类别（每类可收听的通话组数）：",
+ "editor.rr.cats.all": "全选",
+ "editor.rr.cats.none": "全不选",
+ "editor.rr.sys.too_big_cats": "所选内容超出电台容量：只导入前面的站点和通话组，其余略去。请取消不需要的类别（县、机构），直到此警告消失。",
+ "editor.rr.sys.phase2": "第二阶段：本电台无法解码第二阶段（TDMA）语音，因此略去 {n} 个 TDMA 通话组。第一阶段（FDMA）的通话组会导入并可收听。"
 }

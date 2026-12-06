@@ -67,12 +67,48 @@ export function openRrImport(api, text = "", zoneName = "RadioReference") {
 	const freqRow = h("div", { class: "form-row", hidden: true }, h("label", { for: freqCh.id }, freqCh, " ", t("editor.rr.freqs")));
 	const preview = h("p", { class: "small" });
 	const sysBox = h("div", { class: "w2-rr-sys", hidden: true });
+	// A system page's categories, each with a checkbox (w2wfp.md 43): a big system (a region's eight counties, 800
+	// talkgroups) is more than the settings area holds, and most people want their own county's. Kept by the page's
+	// text, so retyping elsewhere in the dialog doesn't lose the choice
+	const catBox = h("div", { class: "w2-rr-cats", hidden: true });
+	let cats = null, catsFor = "";
 	let parsed = null, system = null, sheet = null, wasSystem = false;
+	// The system page with only the categories ticked
+	const picked = (sp) => (!sp.talkgroups || !cats ? sp :
+		{ ...sp, talkgroups: { ...sp.talkgroups, sections: sp.talkgroups.sections.filter((s, i) => cats[i]?.checked !== false) } });
+	const showCats = (sp) => {
+		const secs = sp.talkgroups?.sections ?? [];
+		catBox.hidden = secs.length < 2;
+		if (catBox.hidden) {
+			cats = null;
+			return;
+		}
+		if (catsFor !== area.value) {
+			catsFor = area.value;
+			cats = secs.map((s, i) => h("input", { type: "checkbox", id: `rr-cat-${i}`, checked: true }));
+			cats.forEach((c) => c.addEventListener("change", () => showSystem(system)));
+		}
+		const heard = (s) => previewRr({ ...sp.talkgroups, sections: [s] },
+			{ skipDeprecated: skipDep.checked, skipEncrypted: skipEnc.checked, skipPhase2: sp.proto === "p25" }).rows;
+		const all = (on) => () => {
+			cats.forEach((c) => (c.checked = on));
+			showSystem(system);
+		};
+		catBox.replaceChildren(
+			h("p", { class: "small" }, h("strong", {}, t("editor.rr.cats.title")), " ",
+				h("button", { type: "button", class: "linkish", onclick: all(true) }, t("editor.rr.cats.all")), " · ",
+				h("button", { type: "button", class: "linkish", onclick: all(false) }, t("editor.rr.cats.none"))),
+			h("div", { class: "w2-rr-cat-list" }, ...secs.map((s, i) => h("label", { for: cats[i].id, class: "small" }, cats[i], " ",
+				`${s.name || "—"} (${heard(s)})`))),
+		);
+	};
 	// A problem of the codeplug, as a string that tells two of them apart: what an import must not add any of
 	const problemKey = (p) => `${p.table}|${p.field}|${p.code}|${p.item?.name ?? p.item?.number ?? ""}|${JSON.stringify(p.params ?? {})}`;
 	const hex = (v, n) => (v == null ? t("editor.rr.sys.any") : v.toString(16).toUpperCase().padStart(n, "0"));
 	// A system page: what it found, and what the radio can't do with it
-	const showSystem = (sp) => {
+	const showSystem = (whole) => {
+		showCats(whole);
+		const sp = picked(whole);
 		const p = previewRrSystem(sp, { skipDeprecated: skipDep.checked, skipEncrypted: skipEnc.checked });
 		const line = (key, params, cls = "small") => h("p", { class: cls }, t(key, params));
 		const warn = (key, params) => line(key, params, "small notice");
@@ -90,7 +126,7 @@ export function openRrImport(api, text = "", zoneName = "RadioReference") {
 			line("editor.rr.sys.talkgroups", p),
 			...(p.unmarked ? [warn("editor.rr.sys.unmarked", { n: p.unmarked })] : []),
 			...(!p.sites ? [warn("editor.rr.sys.no_sites")] : []),
-			...(!p.fits ? [warn("editor.rr.sys.too_big")] : []),
+			...(!p.fits ? [warn(cats ? "editor.rr.sys.too_big_cats" : "editor.rr.sys.too_big")] : []),
 			// What the radio can hear is the talkgroups' own mode (D FDMA, T TDMA), not the page's System Type
 			...(p.phase2 ? [warn("editor.rr.sys.phase2", { n: p.phase2 })] : []),
 			...(!p.phase2 && sp.phase2 && p.talkgroups ? [warn("editor.rr.sys.phase2_fdma", { n: p.talkgroups })] : []),
@@ -105,7 +141,7 @@ export function openRrImport(api, text = "", zoneName = "RadioReference") {
 	};
 	const update = () => {
 		parsed = system = sheet = null;
-		tgRow.hidden = encRow.hidden = sysBox.hidden = tgNone.hidden = true;
+		tgRow.hidden = encRow.hidden = sysBox.hidden = tgNone.hidden = catBox.hidden = true;
 		zoneRow.hidden = hamRow.hidden = false;
 		if (!area.value.trim()) {
 			preview.textContent = t("editor.rr.nothing");
@@ -192,6 +228,7 @@ export function openRrImport(api, text = "", zoneName = "RadioReference") {
 		h("div", { class: "form-row" }, h("label", {}, t("editor.rr.or_file")), file),
 		preview,
 		sysBox,
+		catBox,
 		h("div", { class: "form-grid" },
 			zoneRow,
 			check(perSection, "editor.rr.per_section"), check(skipDep, "editor.rr.skip_deprecated"), hamRow, encRow, freqRow,
@@ -212,7 +249,7 @@ export function openRrImport(api, text = "", zoneName = "RadioReference") {
 				result = sheet
 					? importSheet(api.model, sheet, { zones: perSection.checked, zoneName: zoneIn.value.trim() || "Spreadsheet" })
 					: system
-					? importRrSystem(api.model, system, {
+					? importRrSystem(api.model, picked(system), {
 						skipDeprecated: skipDep.checked, skipEncrypted: skipEnc.checked, zones: perSection.checked, frequencies: freqCh.checked,
 					})
 					: importRr(api.model, parsed, {
