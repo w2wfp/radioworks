@@ -6048,6 +6048,57 @@ static void test_w2_style_keys(void)
 }
 #endif
 
+// The start never tunes outside the board's bands, and a safe start saves its escape at once (review 2.0.1 findings
+// 1, 4: an FM broadcast station saved as the channel locked radios up at every start)
+static void test_boot_guard(void)
+{
+	setup_codeplug();
+	add(3, "Bcast", 98100000, RADIO_MODE_FM, true, CODEPLUG_POWER_DEFAULT);	// zone Local, position 2: no band holds it
+	start();
+	settings_t *st = settings_begin();
+	st->vfo = 0;
+	st->zone_index = 0;
+	st->zone_pos = 2;
+	st->channel = 3;
+	settings_end(now);
+	boot();
+	CHECK(sm.view.vfo && sm.view.ch.rx_hz != 98100000u && hw.rx_hz != 98100000u);	// the VFO, in a band
+	st = settings_begin();
+	bool saved = st->vfo != 0;
+	settings_end(now);
+	CHECK(saved);				// saved at once: the next start doesn't go back to the station
+	boot();
+	CHECK(sm.view.vfo && hw.rx_hz != 98100000u);
+
+	// A safe start (a crash in a row, or the key held at power-on): the build's VFO, saved with no request made
+	st = settings_begin();
+	st->vfo = 0;
+	st->zone_index = 0;
+	st->zone_pos = 1;
+	st->channel = 2;			// Weather, in a band: the crash isn't about bands
+	settings_end(now);
+	boot();
+	CHECK(!sm.view.vfo && sm.view.channel_number == 2);
+	radio_sm_boot_safe(true);
+	boot();
+	radio_sm_boot_safe(false);
+	CHECK(sm.view.vfo && sm.safe_start);
+	st = settings_begin();
+	saved = st->vfo != 0;
+	settings_end(now);
+	CHECK(saved);
+	boot();					// the next start is a normal one, on the saved escape
+	CHECK(sm.view.vfo && !sm.safe_start);
+
+	// The key: the board's last side key (bit 2 here) held at power-on; not the first, not with PTT
+	CHECK(radio_boot_key_safe(1u << 2));
+	CHECK(radio_boot_key_safe((1u << 2) | (1u << 0)));
+	CHECK(!radio_boot_key_safe(1u << 1));
+	CHECK(!radio_boot_key_safe(0));
+	settings_defaults(settings_begin());
+	settings_end(now);
+}
+
 static void test_side_keys(void)
 {
 	memset(cp_quick, 0, sizeof(cp_quick));
@@ -12177,6 +12228,7 @@ int main(void)
 	test_ui_settings();
 	test_soft_volume();
 	test_side_keys();
+	test_boot_guard();
 #if CONFIG_W2_STYLES
 	test_w2_style_keys();
 #endif

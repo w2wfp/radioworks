@@ -8,6 +8,7 @@
 #include "radio/radio.h"
 #include "radio/radio_sm.h"
 #include "radio/radio_trunk.h"
+#include "board.h"	// board.input: the safe start key
 #include "hal_time.h"
 #include "config.h"
 #if CONFIG_HOTSPOT
@@ -398,9 +399,14 @@ void radio_core_start(void)
 	bool boot_safe = false;
 #if CONFIG_CRASH_LOG
 	const crash_record_t *crash_rec = crash_last();
-	boot_safe = crash_rec != NULL && !(crash_rec->flags & CRASH_F_SEEN) &&
+	boot_safe = crash_rec != NULL && !(crash_rec->flags & CRASH_F_RAN) &&
 		    crash_rec->count >= RADIO_SAFE_AFTER_CRASHES;
 #endif
+	// The safe start key held at power-on (radio_boot_key_safe): read here, before the input task runs, since this is
+	// the radio's start (app.c: the board's input is set up before radio_core_start). A rescue that needs no record
+	if (board.input != NULL && board.input->scan != NULL && radio_boot_key_safe(board.input->scan())) {
+		boot_safe = true;
+	}
 	radio_sm_boot_safe(boot_safe);
 	radio_sm_init(&sm, hal_millis());
 #if CONFIG_DMR

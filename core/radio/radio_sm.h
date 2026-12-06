@@ -634,9 +634,10 @@ typedef struct {
 	uint32_t t3_tune_ms;
 	uint8_t t3_send_burst[1 + T3_UDT_BLOCKS_MAX][T3_CSBK_BYTES];
 	uint32_t t3_now;		// the clock at the last t3_tick (for the data service's start, which has none)
-	// A start after a crash that repeated (crash-log.md): this release's two engines stay off, a channel's page bank
-	// and a Capacity Plus system, so a fault in either cannot keep the radio from starting. The screen still names the
-	// crash, and the next start after it is looked at is a normal one
+	// A safe start (crash-log.md): a crash that repeated, or the safe start key held at power-on. The VFO on its default,
+	// saved at once so the position that crashed is gone for good; this release's two engines stay off, a channel's
+	// page bank and a Capacity Plus system, so a fault in either cannot keep the radio from starting. The next start is
+	// a normal one
 	bool safe_start;
 	// A Capacity Plus system (docs/spec/dmr-capacity-plus.md): the follower engine on this channel, never beside t3_on
 	bool cp_on;
@@ -704,10 +705,15 @@ typedef struct {
 extern radio_t3_view_t radio_t3v;
 void radio_sm_t3_brief(radio_sm_t *sm);
 #endif
-#define RADIO_SAFE_AFTER_CRASHES	3u	// crashes in a row of this build that nobody looked at, before a safe start
-// Whether this start is a safe one, decided before radio_sm_init: it starts on the build's own VFO and never restores
-// the saved channel or VFO, so a frequency that crashes the radio cannot crash the start that is meant to escape it
+#define RADIO_SAFE_AFTER_CRASHES	2u	// crashes in a row of this build (no clean run between), before a safe start
+// Whether this start is a safe one, decided before radio_sm_init: it starts on the build's own VFO, never restores the
+// saved channel or VFO, and saves its own position at once, so a frequency that crashes the radio cannot crash the
+// start that is meant to escape it, nor come back at the next one
 void radio_sm_boot_safe(bool safe);
+// The safe start key: the board's last side key (board.side_keys) held at power-on without PTT, so the bootloader's
+// combination is never mistaken for it. keys: board.input->scan() at the radio's start. A rescue that needs no crash
+// record at all (docs/spec/crash-log.md)
+bool radio_boot_key_safe(uint32_t keys);
 void radio_sm_init(radio_sm_t *sm, uint32_t now_ms);
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);
 // Every RADIO_POLL_MS: status, squelch, audio, LEDs, TX time-out

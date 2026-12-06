@@ -30,10 +30,10 @@ static const band_t bands[] = {
 	// band's 136 MHz start, and the core refuses to transmit in it (radio_am_tx_refused)
 	{ 108000000, 137000000, false },	// the air band, AM receive only (docs/spec/airband-and-broadcast.md 3)
 #endif
-#if CONFIG_BCAST_FM
-	// Receive only, on the channel receiver: the second receiver is not used on this board (see board.bcast below)
-	{ 65000000, 108000000, false },		// the broadcast band (airband-and-broadcast.md 4)
-#endif
+	// No 65-108 MHz: radios tuned into an FM broadcast station locked up and started again into it, the second
+	// receiver withdrawn (1.9.8) or not (see board.bcast below). Until a radio on the bench shows what crashes, the
+	// band is not tuned at all: a saved channel or VFO there is passed over at power-on (radio_sm_init) and the band
+	// refuses a frequency typed in (board_in_band)
 #if CONFIG_RX_EXT
 	// Receive only past the rated bands, while the user turns it on: the FD6818 band table (hardware-dm32.md 8.3). Keep these last
 	{ 16000000, 65000000, false },

@@ -40,6 +40,7 @@ uint8_t crash_reset_cause(uint8_t chip, bool kept, bool soft);
 const char *crash_reset_name(uint8_t cause);
 // From the tick: the uptime, kept for the next start
 void crash_alive(uint32_t now_ms);
+#define CRASH_CLEAN_RUN_MS	120000u	// a start that ran this long ends a run of crashes (CRASH_F_RAN)
 
 // --- Capture (firmware only: crash_capture.c) ---
 

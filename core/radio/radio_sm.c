@@ -1085,7 +1085,7 @@ static uint8_t air_heard(const radio_sm_t *sm);
 // The broadcast receiver on or off. Off mutes it first
 static void bcast_power(radio_sm_t *sm, bool on)
 {
-	if (on == sm->bcast_on) {
+	if (on == sm->bcast_on || board.bcast == NULL) {	// no receiver: nothing to call, whatever the flags say
 		return;
 	}
 	if (on) {
@@ -9459,6 +9459,22 @@ static const hal_audio_t *pcm_audio(void)
 // The start's safe mode (radio_sm.h radio_sm_boot_safe), read by radio_sm_init
 static bool boot_safe;
 
+bool radio_boot_key_safe(uint32_t keys)
+{
+	if (board.side_keys == NULL || board.side_key_count == 0) {
+		return false;
+	}
+	uint8_t sk = board.side_keys[board.side_key_count - 1u];
+	if (sk >= 32u || (keys & (1u << sk)) == 0) {
+		return false;
+	}
+	for (uint8_t i = 0; i < board.keymap_len; i++) {
+		if (board.keymap[i].short_action == ACT_PTT && board.keymap[i].bit < 32u && (keys & (1u << board.keymap[i].bit)))
+			return false;	// PTT too: the bootloader's combination on some radios, not this
+	}
+	return true;
+}
+
 void radio_sm_boot_safe(bool safe)
 {
 	boot_safe = safe;
@@ -9596,7 +9612,11 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 			if (!sm->have_channels) {
 				strcpy(sm->view.ch.name, "Safe start");
 			}
+			tune(sm, now_ms);	// the first channel, so the receiver is not left on whatever the board had
 		}
+		// Saved at once: the position that crashed is replaced now, not at the user's first request, so a power cycle
+		// with nothing touched doesn't bring it back (review 2.0.1, finding 4)
+		persist(sm, now_ms);
 	} else {
 		// The saved zone and channel; else zone 0 and its first channel; if zone 0 has none, the first zone that has one
 		select_position(sm, st.zone_index, st.channel, st.zone_pos);
@@ -9604,7 +9624,13 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_DMR
 		sm->hs_power = default_power();
 #endif
-		if (!sm->have_channels || (st.vfo && VFO_AVAILABLE)) {
+		// The saved channel in no band of this board (a band the board no longer tunes, the codeplug's channel moved
+		// out of it): the VFO instead, saved at once, so the start never tunes outside the bands
+		bool out = sm->have_channels && !(st.vfo && VFO_AVAILABLE) && !board_in_band(sm->view.ch.rx_hz, false);
+		if (out && VFO_AVAILABLE) {
+			enter_vfo(sm, now_ms);	// the saved VFO if it is in a band (restore_vfo checked), else the default
+			persist(sm, now_ms);
+		} else if (!sm->have_channels || (st.vfo && VFO_AVAILABLE)) {
 			if (VFO_AVAILABLE) {
 				enter_vfo(sm, now_ms);
 			} else {
