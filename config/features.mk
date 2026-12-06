@@ -233,8 +233,8 @@ CONFIG_BEEP ?= y
 # signaling tones: Settings > Signaling tones, a chain of up to ten tones for the start of a transmission, its end and a
 # reception's end, on the speaker, on air or both, in DMR and FM (docs/spec/radio-features.md 4.3; needs BEEP)
 CONFIG_SIG_TONES ?= $(CONFIG_BEEP)
-# Two-tone / QCII paging (docs/spec/paging.md 1; needs BEEP)
-CONFIG_PAGER ?= $(CONFIG_BEEP)
+# Two-tone / QCII paging (docs/spec/paging.md 1; needs BEEP, and FM_TX_TONES for the page it sends)
+CONFIG_PAGER ?= $(if $(and $(filter y,$(CONFIG_BEEP)),$(filter y,$(CONFIG_FM_TX_TONES))),y,n)
 # MDC-1200 (docs/spec/mdc1200.md): the burst at PTT and the decoder on FM receive audio. An FM feature
 CONFIG_MDC ?= $(CONFIG_FM)
 # FM transmit tones: roger beep and the 1750 Hz repeater access burst (needs FM)

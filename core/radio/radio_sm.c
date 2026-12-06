@@ -234,8 +234,8 @@ enum { AIR_HEARD_NONE, AIR_HEARD_PENDING, AIR_HEARD_PLAYED, AIR_HEARD_OTHER };
 
 static const uint32_t vfo_start_hz[] = { 146520000, 145500000, 446000000, 433500000 };
 
-// A page's tones going out (none without the pager)
-#if CONFIG_PAGER
+// A page's tones going out (none without the pager, or without the FM transmit tones it is part of)
+#if CONFIG_PAGER && CONFIG_FM_TX_TONES
 #define PAGE_ON(sm)	((sm)->page_on)
 #else
 #define PAGE_ON(sm)	false
@@ -434,7 +434,7 @@ static void sig_local(radio_sm_t *sm, sig_event_t ev)
 #endif
 }
 
-#if CONFIG_BEEP
+#if CONFIG_BEEP && (CONFIG_AIR || CONFIG_SIG_TONES)	// its callers' condition
 // W2WFP: how long the event's tone plays on the speaker, in ms (its standard sound when it has no steps)
 static uint16_t sig_len_ms(const radio_sm_t *sm, sig_event_t ev)
 {
