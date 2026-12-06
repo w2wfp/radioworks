@@ -502,6 +502,71 @@ static void test_not_heard(void)
 	CHECK(pager_rx_state(&r) != PAGER_RX_HEARD);
 }
 
+// A page off its programmed frequency, as an encoder, a console or a figure rounded in a CPS sends it, at the
+// channel's level with noise on it: heard up to 2 % off; 3.5 % off, or another station's pair, is not. The pairs are
+// a real department's (W2WFP's bench, 2026-12-06): stations 1 and 2 and the chief share tone A
+static int page_try(uint16_t a10, uint16_t b10, double ea, double eb, double noise, unsigned bms)
+{
+	pager_cfg_t c;
+	memset(&c, 0, sizeof c);
+	c.kind = PAGER_TWO_TONE;
+	c.a_hz10 = a10;
+	c.b_hz10 = b10;
+	if (!pager_resolve(&c)) {
+		return -1;
+	}
+	pager_rx_t r;
+	pager_rx_start(&r, &c, FS);
+	int16_t buf[BLOCK];
+	double ph = 0.0;
+	srand(11);
+	for (unsigned t = 0; t < 1000 + bms; t += 20) {
+		double hz = t < 1000 ? a10 / 10.0 * (1.0 + ea) : b10 / 10.0 * (1.0 + eb);
+		gen_tone(buf, BLOCK, hz, &ph, 8000.0);
+		for (int k = 0; k < BLOCK; k++) {
+			int v = buf[k] + (int)(noise * ((rand() / (double)RAND_MAX) * 2.0 - 1.0));
+			buf[k] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+		}
+		pager_rx_feed(&r, buf, BLOCK);
+	}
+	return pager_rx_state(&r) == PAGER_RX_HEARD;
+}
+
+static void test_tolerance(void)
+{
+	static const uint16_t pairs[][2] = {
+		{ 9675, 9225 }, { 7875, 18000 }, { 5175, 12780 }, { 5175, 11800 }, { 5175, 5625 },
+	};
+	static const double off[] = { 0.0, 0.005, -0.01, 0.015, -0.02, 0.02 };
+	for (unsigned p = 0; p < sizeof pairs / sizeof pairs[0]; p++) {
+		for (unsigned e = 0; e < sizeof off / sizeof off[0]; e++) {
+			CHECK(page_try(pairs[p][0], pairs[p][1], off[e], off[e], 0.0, 3000) == 1);
+		}
+		CHECK(page_try(pairs[p][0], pairs[p][1], 0.005, -0.005, 5000.0, 3000) == 1);	// noise about 3 dB under
+		CHECK(page_try(pairs[p][0], pairs[p][1], 0.0, 0.0, 0.0, 2000) == 1);	// a sender's 1 s + 2 s
+		CHECK(page_try(pairs[p][0], pairs[p][1], 0.035, 0.035, 0.0, 3000) == 0);	// 3.5 % off: another tone
+		CHECK(page_try(pairs[p][0], pairs[p][1], -0.04, 0.0, 0.0, 3000) == 0);
+		CHECK(page_try(pairs[p][0], pairs[p][1], 0.0, -0.04, 0.0, 3000) == 0);
+	}
+	// Each station's decoder against the others' pages: only its own
+	for (unsigned p = 0; p < sizeof pairs / sizeof pairs[0]; p++) {
+		for (unsigned q = 0; q < sizeof pairs / sizeof pairs[0]; q++) {
+			pager_cfg_t c;
+			memset(&c, 0, sizeof c);
+			c.kind = PAGER_TWO_TONE;
+			c.a_hz10 = pairs[p][0];
+			c.b_hz10 = pairs[p][1];
+			CHECK(pager_resolve(&c));
+			pager_rx_t r;
+			pager_rx_start(&r, &c, FS);
+			double ph = 0.0;
+			feed_tone(&r, pairs[q][0], 1000, &ph);
+			feed_tone(&r, pairs[q][1], 3000, &ph);
+			CHECK((pager_rx_state(&r) == PAGER_RX_HEARD) == (p == q));
+		}
+	}
+}
+
 // A group call: no tone A, eight seconds of tone B
 static void test_group_and_all_call(void)
 {
@@ -790,6 +855,7 @@ int main(void)
 	test_short_page();
 	test_heard();
 	test_not_heard();
+	test_tolerance();
 	test_group_and_all_call();
 	test_same_tone();
 	test_gap();

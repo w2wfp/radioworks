@@ -472,18 +472,20 @@ uint8_t pager_alert_steps(beep_seg_t out[PAGER_ALERT_STEPS])
 // line reads back (pager_probe). The highest, not the last window's, because the screen is read after the page
 static uint16_t probe_peak, probe_share;
 
-static int32_t tone_share(int64_t s1, int64_t s2, int32_t coef, uint32_t n, int64_t energy)
+// The share of a window's energy in one bin: 2 |X|^2 / (n E). energy is the window's sum of x^2 / 1024
+static int32_t tone_share(int32_t s1, int32_t s2, int32_t coef, uint32_t n, uint32_t energy)
 {
-	if (energy <= 0 || n == 0) {
+	if (energy == 0 || n == 0) {
 		return 0;
 	}
-	// The scale of a 200 ms window's power is past what an integer product holds (a full scale tone is 1e14), so the
-	// share is taken in floating point: one division per window, off the per-sample path
-	double p = (double)(s1 * s1 + s2 * s2 - ((coef * s1 * s2) >> 15));
+	// The power is past what an integer product holds at full scale, so the share is taken in floating point: one
+	// division a window, off the per-sample path
+	double a = (double)s1, b = (double)s2;
+	double p = a * a + b * b - (double)coef / 32768.0 * a * b;
 	if (p <= 0.0) {
 		return 0;
 	}
-	double share = 2.0 * p / ((double)n * (double)energy);
+	double share = 2.0 * p / ((double)n * (double)energy * 1024.0);
 	if (share >= 1.0) {
 		return 65536;
 	}
@@ -509,9 +511,9 @@ static double pager_cos(double x)
 	return sum;
 }
 
-static int32_t coef_q15(uint16_t hz10, uint32_t fs)
+static int32_t coef_q15(double hz, uint32_t fs)
 {
-	double w = 6.283185307179586 * (double)hz10 / 10.0 / (double)fs;
+	double w = 6.283185307179586 * hz / (double)fs;
 	double c = 2.0 * pager_cos(w) * 32768.0;
 	if (c > 32767.0 * 2.0) {
 		c = 32767.0 * 2.0;
@@ -522,14 +524,24 @@ static int32_t coef_q15(uint16_t hz10, uint32_t fs)
 	return (int32_t)(c < 0 ? c - 0.5 : c + 0.5);
 }
 
+static void tone_window_reset(pager_rx_t *r, uint8_t k)
+{
+	r->n[k] = 0;
+	r->energy[k] = 0;
+	for (uint8_t b = 0; b < PAGER_BINS; b++) {
+		r->s1[k][b] = r->s2[k][b] = 0;
+	}
+}
+
 void pager_rx_reset(pager_rx_t *r)
 {
 	r->state = PAGER_RX_IDLE;
 	r->idx = 0;
-	r->n = 0;
-	memset(r->s1, 0, sizeof r->s1);
-	memset(r->s2, 0, sizeof r->s2);
-	r->energy = 0;
+	r->hit = 0;
+	for (uint8_t k = 0; k < PAGER_TONES_MAX; k++) {
+		tone_window_reset(r, k);
+	}
+	r->tn = 0;
 	r->wpeak = 0;
 	r->ms = 0;
 	r->quiet_ms = 0;
@@ -575,59 +587,56 @@ void pager_rx_start(pager_rx_t *r, const pager_cfg_t *cfg, uint32_t fs_hz)
 		r->hz10[i] = hz[i];
 		uint16_t half = (uint16_t)(need[i] / 2u);
 		r->need_ms[i] = half > PAGER_MIN_TONE_MS ? half : PAGER_MIN_TONE_MS;
-		r->coef[i] = coef_q15(hz[i], r->fs);
+		double f = hz[i] / 10.0, d = f * (double)PAGER_SPREAD_PPM / 1e6;
+		r->coef[i][0] = coef_q15(f - d, r->fs);
+		r->coef[i][1] = coef_q15(f, r->fs);
+		r->coef[i][2] = coef_q15(f + d, r->fs);
+		uint32_t w = (uint32_t)((double)r->fs * PAGER_CYCLES / f + 0.5);
+		r->win[i] = (uint16_t)(w < 16u ? 16u : w > 2000u ? 2000u : w);	// 2000: the energy's sum stays in 32 bits
 	}
-	// 200 ms: the bin is 5 Hz wide, which keeps the plan's closest tones (group 3, 8 Hz apart) apart. A page's
-	// tones last a second or more, so the coarser steps still measure them
-	r->win = (uint16_t)(r->fs / 5u);
-	if (r->win == 0) {
-		r->win = 1;
+	r->tick = (uint16_t)(r->fs * PAGER_TICK_MS / 1000u);
+	if (r->tick == 0) {
+		r->tick = 1;
 	}
 	pager_rx_reset(r);
 }
 
 bool pager_rx_armed(const pager_rx_t *r)
 {
-	return r->tones != 0 && r->win != 0;
+	return r->tones != 0 && r->tick != 0;
 }
 
-static void window_reset(pager_rx_t *r)
+// Tone k's window is full: does it hold the tone (any of its three bins)?
+static void tone_window_decide(pager_rx_t *r, uint8_t k)
 {
-	r->n = 0;
-	memset(r->s1, 0, sizeof r->s1);
-	memset(r->s2, 0, sizeof r->s2);
-	r->energy = 0;
-	r->wpeak = 0;
-}
-
-static void window_decide(pager_rx_t *r)
-{
-	uint32_t n = r->n;
-	if (n == 0) {
-		return;
-	}
-	uint32_t ms = (uint32_t)((uint64_t)n * 1000u / r->fs);
-	int64_t floor_e = (int64_t)n * PAGER_MIN_RMS * PAGER_MIN_RMS;
-	bool hit[PAGER_TONES_MAX] = { false };
-	bool any = false;
+	uint32_t n = r->n[k];
 	int32_t best = 0;
-	for (uint8_t i = 0; i < r->tones && i < PAGER_TONES_MAX; i++) {
-		int32_t share = tone_share(r->s1[i], r->s2[i], r->coef[i], n, r->energy);
-		if (share > best) {
-			best = share;	// the diagnostics' line: the nearest tone's share, whether or not it matched
-		}
-		if (r->energy > floor_e && share >= PAGER_SHARE_Q16) {
-			hit[i] = true;
-			any = true;
+	for (uint8_t b = 0; b < PAGER_BINS; b++) {
+		int32_t sh = tone_share(r->s1[k][b], r->s2[k][b], r->coef[k][b], n, r->energy[k]);
+		if (sh > best) {
+			best = sh;
 		}
 	}
+	// The floor: PAGER_MIN_RMS over the window, in the energy's x^2 / 1024 units
+	uint32_t floor_e = (uint32_t)((uint64_t)n * PAGER_MIN_RMS * PAGER_MIN_RMS / 1024u);
+	bool on = r->energy[k] > floor_e && best >= PAGER_SHARE_Q16;
+	r->hit = (uint8_t)(on ? r->hit | (1u << k) : r->hit & ~(1u << k));
+	uint16_t pct = (uint16_t)((uint32_t)best * 100u / 65536u);
+	if (r->energy[k] > floor_e && pct > probe_share) {
+		probe_share = pct;	// the nearest any window came to one of the page's tones
+	}
+	tone_window_reset(r, k);
+}
+
+// Every PAGER_TICK_MS: the sequence, from each tone's last window
+static void tick_decide(pager_rx_t *r)
+{
+	uint32_t ms = PAGER_TICK_MS;
+	bool any = r->hit != 0;
 	if (r->wpeak > probe_peak) {
 		probe_peak = r->wpeak;		// the loudest sample the decoder has been fed since it was armed
 	}
-	uint16_t share_pct = (uint16_t)((uint32_t)best * 100u / 65536u);
-	if (share_pct > probe_share) {
-		probe_share = share_pct;	// and the nearest any window came to one of the page's tones
-	}
+	r->wpeak = 0;
 	if (any) {
 		r->quiet_ms = 0;
 	} else {
@@ -637,39 +646,42 @@ static void window_decide(pager_rx_t *r)
 		bool ran = r->state != PAGER_RX_IDLE && r->ms >= r->need_ms[r->idx];
 		uint32_t reset = ran ? PAGER_AB_WINDOW_MS : PAGER_RESET_MS;
 		if (r->quiet_ms > reset) {
-			r->state = PAGER_RX_IDLE;	// a tone that stops for this long restarts the sequence
+			r->state = PAGER_RX_IDLE;
 			r->idx = 0;
 			r->ms = 0;
 		}
 	}
+	bool h0 = (r->hit & 1u) != 0;
 	switch (r->state) {
 	case PAGER_RX_IDLE:
-		if (hit[0]) {
+		if (h0) {
 			r->idx = 0;
 			r->ms = ms;
 			r->state = r->tones > 1 ? PAGER_RX_A : PAGER_RX_B;
 		}
 		break;
 	case PAGER_RX_A:
-	case PAGER_RX_B:
-		if (hit[r->idx]) {
+	case PAGER_RX_B: {
+		bool here = (r->hit & (1u << r->idx)) != 0;
+		if (here) {
 			r->ms += ms;
 		}
 		// The tone being run is long enough: the next one, or (on the last) the page heard. The next tone's window is
 		// the one that names it, so the sequence is the order the tones come in, not the length of the first alone
 		if (r->ms >= r->need_ms[r->idx]) {
 			if (r->idx + 1u < r->tones) {
-				if (hit[r->idx + 1u]) {
+				if (r->hit & (1u << (r->idx + 1u))) {
 					r->idx++;
 					r->ms = ms;
 					r->state = r->idx + 1u < r->tones ? PAGER_RX_A : PAGER_RX_B;
 				}
-			} else if (hit[r->idx]) {
+			} else if (here) {
 				r->state = PAGER_RX_HEARD;
 				r->at_ms = (uint32_t)((uint64_t)r->samples * 1000u / r->fs);
 			}
 		}
 		break;
+	}
 	default:
 		break;
 	}
@@ -685,23 +697,31 @@ void pager_rx_feed(pager_rx_t *r, const int16_t *pcm, int n)
 		return;
 	}
 	for (int i = 0; i < n; i++) {
-		int64_t x = pcm[i];
-		int64_t ax = x < 0 ? -x : x;
+		int32_t x = pcm[i];
+		int32_t ax = x < 0 ? -x : x;
 		if (ax > r->wpeak) {
 			r->wpeak = (uint16_t)(ax > 0xFFFF ? 0xFFFF : ax);	// the diagnostics' level line
 		}
-		if (r->state != PAGER_RX_HEARD) {
-			for (uint8_t k = 0; k < r->tones && k < PAGER_TONES_MAX; k++) {
-				int64_t s = x + ((r->coef[k] * r->s1[k]) >> 15) - r->s2[k];
-				r->s2[k] = r->s1[k];
-				r->s1[k] = s;
+		uint32_t e = (uint32_t)(x * x) >> 10;
+		for (uint8_t k = 0; k < r->tones && k < PAGER_TONES_MAX; k++) {
+			for (uint8_t b = 0; b < PAGER_BINS; b++) {
+				int32_t s = x + (int32_t)(((int64_t)r->coef[k][b] * r->s1[k][b]) >> 15) - r->s2[k][b];
+				r->s2[k][b] = r->s1[k][b];
+				r->s1[k][b] = s;
 			}
-			r->energy += x * x;
+			r->energy[k] += e;
+			if (++r->n[k] >= r->win[k]) {
+				tone_window_decide(r, k);
+			}
 		}
 		r->samples++;
-		if (++r->n >= r->win) {
-			window_decide(r);
-			window_reset(r);
+		if (++r->tn >= r->tick) {
+			r->tn = 0;
+			tick_decide(r);
+			if (r->state == PAGER_RX_HEARD) {
+				r->samples += (uint32_t)(n - 1 - i);
+				return;
+			}
 		}
 	}
 }

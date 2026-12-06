@@ -177,21 +177,34 @@ typedef enum {
 	PAGER_RX_HEARD		// matched: held until pager_rx_take
 } pager_rx_state_t;
 
+// Each tone is measured over a window of PAGER_CYCLES of its own cycles, by three Goertzel bins: the tone and
+// PAGER_SPREAD_PPM either side of it. A window that long makes a bin about 2.5 % of the tone wide, and the side bins
+// fill the dip between, so a tone up to about 2 % off its programmed frequency is heard (an encoder, a console or a
+// figure rounded in the CPS) while a tone 3.5 % or more away is not. A single 5 Hz bin, as before, heard a tone 0.5 %
+// off as nothing
+#define PAGER_CYCLES		40u
+#define PAGER_SPREAD_PPM	10000u		// 1 %
+#define PAGER_BINS		3u
+#define PAGER_TICK_MS		50u		// how often the sequence is decided, from each tone's last window
+
 typedef struct {
 	// set-up
 	uint32_t fs;
 	uint8_t tones;			// 1 to PAGER_TONES_MAX, in the order they come
 	uint16_t hz10[PAGER_TONES_MAX];
 	uint16_t need_ms[PAGER_TONES_MAX];	// what a tone must run for: half its programmed length, PAGER_MIN_TONE_MS at least
-	int32_t coef[PAGER_TONES_MAX];	// Goertzel coefficients, Q15 of 2 cos(w)
-	uint16_t win;			// window length in samples (200 ms: 5 Hz bins)
+	int32_t coef[PAGER_TONES_MAX][PAGER_BINS];	// Goertzel coefficients, Q15 of 2 cos(w): below, on and above the tone
+	uint16_t win[PAGER_TONES_MAX];	// each tone's window in samples (PAGER_CYCLES of it)
+	uint16_t tick;			// samples in a decision tick (PAGER_TICK_MS)
 	// running
 	uint8_t state;			// pager_rx_state_t
 	uint8_t idx;			// the tone being listened for
-	uint16_t n;			// samples in the window so far
-	int64_t s1[PAGER_TONES_MAX], s2[PAGER_TONES_MAX];
-	int64_t energy;
-	uint16_t wpeak;			// the window's largest sample, for the diagnostics' level line
+	uint8_t hit;			// bit k: tone k's last full window held it
+	uint16_t n[PAGER_TONES_MAX];	// samples in each tone's window so far
+	uint16_t tn;			// samples in the tick so far
+	int32_t s1[PAGER_TONES_MAX][PAGER_BINS], s2[PAGER_TONES_MAX][PAGER_BINS];
+	uint32_t energy[PAGER_TONES_MAX];	// each window's sum of x^2 / 1024
+	uint16_t wpeak;			// the tick's largest sample, for the diagnostics' level line
 	uint32_t ms;			// what the tone being listened for has run for
 	uint16_t quiet_ms;		// since a tone was last heard
 	uint32_t at_ms;			// the stream's time of the match (for tests and the debug link)

@@ -11019,8 +11019,11 @@ static bool pager_codes_of(uint16_t ch, uint8_t *idxs, uint8_t *cnt)
 	// a 192 byte map (0x8045's, one byte a channel) comes back as 3 from the last channels, never as 1. Comparing the
 	// answer to 1 threw away every channel's pager, which is a decoder that was never armed on a channel the CPS pages
 	// (the Diagnostics line read "pg off c0" on a channel the codeplug gave pager 1)
+	// Absent (a codeplug with no pagers), or a channel past the map's end: this channel pages nobody. Read as a
+	// failure, it left the last channel's decoders armed on this one's audio, and a scan stop past the map's end
+	// alerted with the other channel's page (the wrong-channel alerts in scan)
 	if (codeplug_kv_get_at(CODEPLUG_KEY_W2_PAGER_CH, (uint16_t)(ch - 1u), &idx, 1) <= 0) {
-		return false;
+		return true;
 	}
 	if (idx != 0) {
 		idxs[0] = idx;
@@ -11072,7 +11075,9 @@ static void pager_load(radio_sm_t *sm)
 	uint8_t cnt = 0;
 	if (!pager_codes_of(n, idxs, &cnt)) {
 		// A settings read that failed is asked again on the next poll: caching that failure leaves the channel deaf
-		// for as long as the operator stays on it, which is how a page never decoded
+		// for as long as the operator stays on it, which is how a page never decoded. Meanwhile no decoder at all: the
+		// last channel's codes must not listen to this channel's audio
+		pager_use(NULL, 0);
 		return;
 	}
 	ch_seen = n;
