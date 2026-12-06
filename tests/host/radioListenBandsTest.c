@@ -699,6 +699,39 @@ static void test_bcast_vfo(void)
 	CHECK(sm.view.am && sm.view.ch.mode == RADIO_MODE_FM);
 }
 
+// A start after a crash (radio_sm_boot_crashed): a saved station is passed over for the VFO, saved at once; with no
+// crash the same station is tuned as always (crash-log.md 3.1)
+static void boot_again(bool crashed)
+{
+	radio_sm_boot_crashed(crashed);
+	radio_sm_init(&sm, now);
+	run(100);
+}
+
+static void test_bcast_after_crash(void)
+{
+	start();
+	req(RREQ_ZONE_POS, 6);	// WXYZ 101.100
+	run(50);
+	CHECK(sm.view.bcast && !sm.view.vfo);
+	boot_again(false);
+	CHECK(sm.view.bcast && !sm.view.vfo && bc.khz == 101100);	// no crash: the station again
+	boot_again(true);
+	CHECK(sm.view.vfo && !sm.view.bcast && !radio_bcast_band(sm.view.ch.rx_hz));
+	settings_t st;
+	settings_read(&st);
+	CHECK(st.vfo != 0);		// saved: a power cycle doesn't go back to the station
+	// The VFO saved on a station: the default VFO instead after a crash
+	req(RREQ_VFO_SET, 99900000);
+	run(50);
+	boot_again(false);
+	CHECK(sm.view.vfo && sm.view.bcast && bc.khz == 99900);
+	boot_again(true);
+	CHECK(sm.view.vfo && !sm.view.bcast);
+	boot_again(false);	// the flag is the one start's only
+	CHECK(sm.view.vfo && !sm.view.bcast);
+}
+
 int main(void)
 {
 	test_helpers();
@@ -711,6 +744,7 @@ int main(void)
 	test_bcast_dead();
 	test_bcast_step();
 	test_bcast_vfo();
+	test_bcast_after_crash();
 	printf("# radioListenBandsTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;
 }

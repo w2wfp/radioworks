@@ -245,6 +245,10 @@ crash back), and keeps the pager bank and the Capacity Plus engine off until the
 power cut clears (3), so the first start after a flash is never safe by the count; the key is the rescue that needs
 no record.
 
+A start after **one** crash with no clean run (the record of any build, without bit 5) is not a safe start, but it
+passes a saved channel or VFO in the broadcast band (`radio_bcast_band`) over for the VFO, saved at once
+(`radio_sm_boot_crashed`). That band is where radios locked up before, so it gets no second try.
+
 ## 4. The packed report
 
 `crash_pack()`: the record in fewer bytes, for sending over the air. Little endian.

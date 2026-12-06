@@ -1526,10 +1526,12 @@ static void vfo_set_hz(radio_sm_t *sm, uint32_t hz)
 	}
 }
 
+static bool boot_skips(uint32_t hz);
+
 static void enter_vfo(radio_sm_t *sm, uint32_t now_ms)
 {
 	if (!sm->vfo_seeded) {
-		bool keep = !sm->view.vfo && board_in_band(sm->view.ch.rx_hz, false);
+		bool keep = !sm->view.vfo && !boot_skips(sm->view.ch.rx_hz);	// a band's, and not a crashed start's station
 		uint32_t hz = keep ? sm->view.ch.rx_hz : vfo_default_hz();
 		vfo_set_hz(sm, hz);
 	}
@@ -8892,6 +8894,23 @@ static void vfo_saved_get(const settings_t *st, uint8_t idx, vfo_saved_t *o)
 			    st->vfo_sfr };
 }
 
+// The last start crashed and never ran clean (radio_sm_boot_crashed): a saved broadcast frequency is not restored
+static bool boot_crashed;
+
+void radio_sm_boot_crashed(bool crashed)
+{
+	boot_crashed = crashed;
+}
+
+// A saved frequency this start leaves alone: none of the board's bands, or the broadcast band after a crash. The band
+// that locked radios up (crash-log.md 3.1) is the one a crash most likely came from: one crash is enough
+static bool boot_dropped;	// this start passed a saved VFO over: the one it starts on is saved at once
+
+static bool boot_skips(uint32_t hz)
+{
+	return !board_in_band(hz, false) || (boot_crashed && radio_bcast_band(hz));
+}
+
 static void restore_vfo(radio_sm_t *sm, const settings_t *st, uint8_t idx)
 {
 	vfo_saved_t v;
@@ -8901,7 +8920,8 @@ static void restore_vfo(radio_sm_t *sm, const settings_t *st, uint8_t idx)
 	sm->vfo_talk_id = id <= DMR_ID_MAX ? id : 0;
 	sm->vfo_talk_private = sm->vfo_talk_id != 0 && (v.talk & 0x80000000u) != 0;
 #endif	// a build without the DMR VFO leaves the saved target alone (persist() doesn't write it)
-	if (v.rx_hz == 0 || !board_in_band(v.rx_hz, false)) {
+	if (v.rx_hz == 0 || boot_skips(v.rx_hz)) {
+		boot_dropped = boot_dropped || v.rx_hz != 0;
 		return;
 	}
 	sm->vfo_ch.rx_hz = v.rx_hz;
@@ -9632,14 +9652,17 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 		sm->hs_power = default_power();
 #endif
 		// The saved channel in no band of this board (a band the board no longer tunes, the codeplug's channel moved
-		// out of it): the VFO instead, saved at once, so the start never tunes outside the bands
-		bool out = sm->have_channels && !(st.vfo && VFO_AVAILABLE) && !board_in_band(sm->view.ch.rx_hz, false);
+		// out of it), or in the broadcast band after a crash (boot_skips): the VFO instead, saved at once
+		bool out = sm->have_channels && !(st.vfo && VFO_AVAILABLE) && boot_skips(sm->view.ch.rx_hz);
 		if (out && VFO_AVAILABLE) {
 			enter_vfo(sm, now_ms);	// the saved VFO if it is in a band (restore_vfo checked), else the default
 			persist(sm, now_ms);
 		} else if (!sm->have_channels || (st.vfo && VFO_AVAILABLE)) {
 			if (VFO_AVAILABLE) {
 				enter_vfo(sm, now_ms);
+				if (boot_dropped) {
+					persist(sm, now_ms);	// the saved VFO was passed over: it doesn't come back at the next start
+				}
 			} else {
 				strcpy(sm->view.ch.name, "No channels");	// built without a VFO and nothing programmed: nothing to tune
 			}
@@ -9647,6 +9670,7 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 			tune(sm, now_ms);
 		}
 	}
+	boot_crashed = boot_dropped = false;	// this start's only
 	sm->rssi_published = sm->view.rssi_dbm;
 #if CONFIG_APRS
 	aprs_init(now_ms);

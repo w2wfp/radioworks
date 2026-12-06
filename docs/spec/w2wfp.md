@@ -1322,14 +1322,14 @@ them out (hardware-dm32.md 8.7 has why the second receiver is not proven to be t
 
 | Part | What it does |
 |---|---|
-| The band | 65-108 MHz leaves the DM-32's band table. `board_in_band` refuses it, so no receiver is tuned there and a typed frequency is refused |
-| The start | a saved VFO outside the bands is dropped (as before), and a saved **channel** outside them now starts the VFO instead, saved at once (`radio_sm_init`). The first start after the flash already escapes, with no crash record |
+| The band | 65-108 MHz stays, on the channel receiver. After a crash with no clean run, a saved channel or VFO in it is passed over for the VFO, saved at once (`radio_sm_boot_crashed`, crash-log.md 3.1) |
+| The start | a saved VFO outside the bands is dropped (as before), and a saved **channel** outside them now starts the VFO instead, saved at once (`radio_sm_init`) |
 | Safe start key | the board's last side key (SK2 on the DM-32) held at power-on, PTT not held: a safe start whatever the crash record says (crash-log.md 3.1) |
 | Safe start | saves its VFO at once; on a build with no VFO it tunes the first channel |
 | Crash count | crashes stay in a row until a start runs 2 minutes; opening the Crash log no longer restarts the count. 2 in a row make a safe start |
 | `bcast_power` | returns with no broadcast receiver, whatever the flags say |
 
-Tests: `radioCoreTest` test_boot_guard, `crashTest`.
+Tests: `radioCoreTest` test_boot_guard, `radioListenBandsTest` test_bcast_after_crash, `crashTest`.
 
 Two-tone paging in the same update (paging.md 7): each tone measured over 40 of its cycles in three bins, so a page up
 to 2 % off frequency is heard (it had to be within about 0.2 %); and a channel with no entry in the pager map pages

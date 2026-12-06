@@ -12,7 +12,7 @@ Find your problem in the left column. Try the fixes in order.
 | Problem | Check |
 |---|---|
 | **It restarts again and again** (after tuning a channel or frequency) | Turn it off. Hold **SK2** (the side key below SK1) and turn it on: a **safe start** opens the VFO on a plain frequency and saves it, so the next start is normal too. Then send the **Crash log** (Settings) to W2WFP: it says what crashed |
-| **It was on an FM broadcast station (88-108 MHz)** | Update to 1.9.10 or later. That band is turned off on the DM-32 for now, and the first start after the update leaves the station by itself |
+| **It was on an FM broadcast station (88-108 MHz)** | Update to 1.9.10 or later. After one crash on a station the next start leaves it for the VFO by itself. Send the Crash log |
 
 ## I can't hear...
 

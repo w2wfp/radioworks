@@ -710,6 +710,9 @@ void radio_sm_t3_brief(radio_sm_t *sm);
 // saved channel or VFO, and saves its own position at once, so a frequency that crashes the radio cannot crash the
 // start that is meant to escape it, nor come back at the next one
 void radio_sm_boot_safe(bool safe);
+// The last start crashed and never ran clean (CRASH_F_RAN clear), whatever the build: a saved channel or VFO in the
+// broadcast band (radio_bcast_band) starts on the VFO instead, saved at once
+void radio_sm_boot_crashed(bool crashed);
 // The safe start key: the board's last side key (board.side_keys) held at power-on without PTT, so the bootloader's
 // combination is never mistaken for it. keys: board.input->scan() at the radio's start. A rescue that needs no crash
 // record at all (docs/spec/crash-log.md)

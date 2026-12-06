@@ -401,6 +401,7 @@ void radio_core_start(void)
 	const crash_record_t *crash_rec = crash_last();
 	boot_safe = crash_rec != NULL && !(crash_rec->flags & CRASH_F_RAN) &&
 		    crash_rec->count >= RADIO_SAFE_AFTER_CRASHES;
+	radio_sm_boot_crashed(crash_rec != NULL && !(crash_rec->flags & CRASH_F_RAN));
 #endif
 	// The safe start key held at power-on (radio_boot_key_safe): read here, before the input task runs, since this is
 	// the radio's start (app.c: the board's input is set up before radio_core_start). A rescue that needs no record
