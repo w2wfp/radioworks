@@ -207,6 +207,26 @@ static void test_record(void)
 	CHECK(!pager_rec_decode(rec, PAGER_REC_LEN, &d));
 }
 
+// The record the editor writes for a Two-tone pager on a real codeplug ("Pager 1": A 473.2 Hz for 1 s, B 794.3 Hz for
+// 2 s, paged with the tones it listens for). The radio read it into a buffer the size of the alert record (13) while
+// codeplug_kv_get answered with the record's whole length (26), so the sixteen bit lengths and the encode pair came from
+// the bytes past the buffer: garbage there threw the record away and the channel answered no page at all
+static void test_cps_record(void)
+{
+	static const uint8_t rec[PAGER_REC_LEN] = {
+		0x03, 0x00, 0x00, 0x00, 0x7C, 0x12, 0x07, 0x1F, 0x00, 0x14, 0x00, 0x00, 0x00,
+		0x00, 0x00, 0x00, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x7C, 0x12, 0x07, 0x1F,
+	};
+	pager_cfg_t c;
+	CHECK(pager_rec_decode(rec, PAGER_REC_LEN, &c));
+	CHECK(c.kind == PAGER_TWO_TONE);
+	CHECK(c.a_hz10 == 4732 && c.b_hz10 == 7943);
+	CHECK(pager_resolve(&c));
+	CHECK(c.a_hz10 == 4732 && c.b_hz10 == 7943);
+	CHECK(c.a_ms == 1000 && c.b_ms == 2000);
+	CHECK(c.ea_hz10 == 4732 && c.eb_hz10 == 7943);	// paged with the tones it listens for (0 names the decoder's pair)
+}
+
 static void test_steps(void)
 {
 	pager_cfg_t c;
@@ -393,7 +413,7 @@ static void test_multi_tone(void)
 	feed_tone(&r, t.b_hz10, 450, &ph);
 	feed_tone(&r, t.c_hz10, 450, &ph);
 	CHECK(pager_rx_state(&r) != PAGER_RX_HEARD);
-	feed_silence(&r, 1200);
+	feed_silence(&r, PAGER_AB_WINDOW_MS + 600);	// past the wait between tones: the sequence starts over
 	CHECK(pager_rx_state(&r) == PAGER_RX_IDLE);
 	feed_tone(&r, t.a_hz10, 450, &ph);
 	feed_tone(&r, t.b_hz10, 450, &ph);
@@ -512,7 +532,7 @@ static void test_same_tone(void)
 	CHECK(pager_rx_state(&r) == PAGER_RX_HEARD);
 }
 
-// A tone that stops and starts again restarts the sequence
+// A tone that stops for good restarts the sequence; a gap up to PAGER_AB_WINDOW_MS after the first tone still pages
 static void test_gap(void)
 {
 	pager_rx_t r;
@@ -521,9 +541,57 @@ static void test_gap(void)
 	pager_rx_start(&r, &c, FS);
 	double ph = 0.0;
 	feed_tone(&r, c.a_hz10, 1000, &ph);
-	feed_silence(&r, 400);		// longer than PAGER_RESET_MS
+	feed_silence(&r, PAGER_AB_WINDOW_MS + 600);
 	feed_tone(&r, c.b_hz10, 3000, &ph);
 	CHECK(pager_rx_state(&r) != PAGER_RX_HEARD);
+
+	// The gap this radio's own Paging tab can send (key 0x8048): the page still arrives
+	pager_rx_start(&r, &c, FS);
+	ph = 0.0;
+	feed_tone(&r, c.a_hz10, 1000, &ph);
+	feed_silence(&r, 400);
+	feed_tone(&r, c.b_hz10, 3000, &ph);
+	CHECK(pager_rx_state(&r) == PAGER_RX_HEARD);
+}
+
+// What the radio sends is what the radio hears: the page as PCM (pager_gen_samples) fed to the decoder, with a gap
+static void test_gen_roundtrip(void)
+{
+	pager_cfg_t c;
+	CHECK(qcii_cfg(&c, 123));
+	beep_seg_t segs[PAGER_STEPS_MAX];
+	uint8_t n = pager_page_steps(&c, 200, 150, segs);	// lead-in, A, gap, B
+	CHECK(n == 4);
+	pager_gen_t g;
+	pager_gen_begin(&g, segs, n, FS, PAGER_FM_AMP);
+	pager_rx_t r;
+	pager_rx_start(&r, &c, FS);
+	int16_t buf[160];
+	uint16_t k;
+	uint32_t total = 0;
+	int32_t peak = 0;
+	bool heard = false;
+	while ((k = pager_gen_samples(&g, buf, 160)) != 0) {
+		total += k;
+		for (uint16_t i = 0; i < k; i++) {
+			int32_t v = buf[i] < 0 ? -buf[i] : buf[i];
+			if (v > peak) {
+				peak = v;
+			}
+		}
+		pager_rx_feed(&r, buf, k);
+		if (pager_rx_state(&r) == PAGER_RX_HEARD) {
+			heard = true;
+		}
+	}
+	CHECK(heard);
+	// 150 ms lead-in + 1 s + 200 ms gap + 3 s of tone B, at 8 kHz
+	CHECK(total >= FS * 43 / 10 && total <= FS * 44 / 10);
+	// The tones are the level the FM path is given, and the first samples are the ramp (no click)
+	CHECK(peak > PAGER_FM_AMP / 2 && peak <= PAGER_FM_AMP);
+	pager_gen_begin(&g, segs, n, FS, PAGER_FM_AMP);
+	CHECK(pager_gen_samples(&g, buf, 4) == 4);
+	CHECK(buf[0] == 0 || (buf[0] < PAGER_FM_AMP / 8 && buf[0] > -PAGER_FM_AMP / 8));
 }
 
 // The alert: two minutes, then it clears itself; OKAY clears it sooner
@@ -617,10 +685,105 @@ static void test_alert(void)
 	CHECK(!pager_audio(buf, BLOCK));
 }
 
+// The diagnostics' level line (pager_probe): what the decoder's last window held, so a radio whose receiver is muted and
+// one hearing the wrong tones can be told apart on its own screen
+static void test_probe(void)
+{
+	pager_cfg_t t;
+	memset(&t, 0, sizeof t);
+	t.kind = PAGER_TWO_TONE;
+	t.a_hz10 = 4732;
+	t.b_hz10 = 7943;
+	t.a_ms = PAGER_STD_A_MS;
+	t.b_ms = PAGER_STD_B_MS;
+	pager_rx_t r;
+	uint32_t peak = 1, share = 1;
+	double ph = 0.0;
+	pager_rx_start(&r, &t, FS);
+	feed_silence(&r, 400);
+	pager_probe(&peak, &share);
+	CHECK(peak == 0 && share == 0);	// nothing arriving at all
+	feed_tone(&r, t.a_hz10, 400, &ph);
+	pager_probe(&peak, &share);
+	CHECK(peak > 10000 && share > 80);	// the page's own tone, nearly all of the window in its bin
+	feed_silence(&r, 400);			// the tone gone: the probe keeps the highest it saw, so a screen read later still shows it
+	pager_probe(&peak, &share);
+	CHECK(share > 80);
+	// A tone this page doesn't carry: a level, but little of it in either bin
+	pager_rx_start(&r, &t, FS);
+	ph = 0.0;
+	feed_tone(&r, 15000, 400, &ph);
+	pager_probe(&peak, &share);
+	CHECK(peak > 10000 && share < 30);
+}
+
+// A channel's several page codes (paging.md 3.1): each decoded beside the others, and the match named by the codeplug
+// index it was read from, not by the bank's position
+static void test_codes(void)
+{
+	static const uint16_t pairs[3][2] = { { 4732, 7943 }, { 6009, 10000 }, { 11534, 14729 } };
+	pager_cfg_t c[3];
+	memset(c, 0, sizeof c);
+	for (int i = 0; i < 3; i++) {
+		c[i].kind = PAGER_TWO_TONE;
+		c[i].a_hz10 = pairs[i][0];
+		c[i].b_hz10 = pairs[i][1];
+		c[i].a_ms = 1000;
+		c[i].b_ms = 1000;
+	}
+	static const uint8_t codes[3] = { 4, 7, 9 };	// the codeplug's pagers 4, 7 and 9
+	pager_use_codes(c, codes, 3, FS);
+	CHECK(pager_on());
+	CHECK(!pager_alert_active());
+	int16_t buf[BLOCK];
+	double ph = 0.0;
+	bool matched = false;
+	// The middle code's pair, which is neither the first nor the last the bank holds
+	for (unsigned done = 0; done < 3000 && !matched; done += 20) {
+		gen_tone(buf, BLOCK, (done < 1000 ? pairs[1][0] : pairs[1][1]) / 10.0, &ph, 12000.0);
+		matched = pager_audio(buf, BLOCK);
+	}
+	CHECK(matched);
+	CHECK(pager_poll(1000));
+	CHECK(pager_alert_active());
+	pager_cfg_t got;
+	uint8_t code = 0xFF;
+	CHECK(pager_last_page(&got, NULL, &code));
+	CHECK(got.a_hz10 == pairs[1][0] && got.b_hz10 == pairs[1][1]);
+	CHECK(code == 7);
+	pager_alert_dismiss();
+
+	// A code this firmware can't use is dropped, and the rest still pages
+	pager_cfg_t with_off[3];
+	memcpy(with_off, c, sizeof with_off);
+	with_off[0].kind = PAGER_OFF;
+	with_off[2].a_hz10 = 0;		// no tone A: a group call, tone B alone
+	with_off[2].b_ms = 1000;
+	pager_use_codes(with_off, codes, 3, FS);
+	CHECK(pager_on());
+	ph = 0.0;
+	matched = false;
+	for (unsigned done = 0; done < 2000 && !matched; done += 20) {
+		gen_tone(buf, BLOCK, pairs[2][1] / 10.0, &ph, 12000.0);	// the group call's tone B alone
+		matched = pager_audio(buf, BLOCK);
+	}
+	CHECK(matched);
+	CHECK(pager_poll(2000));
+	CHECK(pager_last_page(NULL, NULL, &code) && code == 9);
+	pager_alert_dismiss();
+
+	// No code at all: the channel pages nobody
+	pager_use_codes(NULL, NULL, 0, FS);
+	CHECK(!pager_on());
+	pager_use(NULL, FS);
+	CHECK(!pager_on());
+}
+
 int main(void)
 {
 	test_plan();
 	test_record();
+	test_cps_record();
 	test_steps();
 	test_multi_tone();
 	test_tone_lengths();
@@ -630,8 +793,11 @@ int main(void)
 	test_group_and_all_call();
 	test_same_tone();
 	test_gap();
+	test_gen_roundtrip();
 	test_alert_sound();
 	test_alert();
+	test_codes();
+	test_probe();
 	printf("# pagerTest: %d checks, %d failures\n", checks, failures);
 	if (failures == 0) {
 		printf("# pagerTest PASSED\n");

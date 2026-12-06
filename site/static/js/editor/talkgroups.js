@@ -13,7 +13,7 @@ import { LINKED } from "../codeplug/kpg.js";
 import { isTalkgroup, newFolder, removeFolder, FOLDERS_MAX, FOLDER_NAME_MAX } from "../codeplug/contactfolders.js";
 import { mdcView, mdcIdShow, mdcIdInput } from "./views.js";
 
-const TRUNK_MODE = { p25t: "p25", dmrt: "dmr" };
+const TRUNK_MODE = { p25t: "p25", dmrt: "dmr", capplus: "dmr" };
 // What is selected in each tab: { type: "section", trunked } | { type: "system", sys } | { type: "folder", f } |
 // { type: "single", c }
 const sel = { tg: { type: "section", trunked: false }, unit: { type: "section", trunked: false } };

@@ -73,6 +73,12 @@
 // sound the radio plays when one is decoded
 #define CODEPLUG_KEY_W2_PAGER_NAMES	0x8044u	// bytes: a count of pagers, then a length byte and its UTF-8 name each
 #define CODEPLUG_KEY_W2_PAGER_CH	0x8045u	// bytes: byte n - 1 is channel n's pager index + 1 (0: none)
+// W2WFP a channel's several page codes (docs/spec/paging.md 3.1): a channel paged by a department's ten stations keeps
+// a list of them, and a group of bytes is one list that several channels share
+#define CODEPLUG_KEY_W2_PAGER_CHG 0x804Bu	// bytes: byte n - 1 is channel n's page group + 1 (0: none, the single code above)
+#define CODEPLUG_KEY_W2_PAGER_GROUP 0x8060u	// record: group g is key 0x8060 + g (0x8060-0x809F), 11 bytes
+#define CODEPLUG_PAGER_GROUP_LEN 11u	// a count (1-10), then ten pager indexes + 1, the unused slots 0
+#define CODEPLUG_PAGER_GROUPS_MAX 64u
 #define CODEPLUG_KEY_W2_PAGER_ALERT	0x8046u	// record: the alert sound (radio/pager.h PAGER_ALERT_REC_LEN)
 #define CODEPLUG_KEY_W2_PAGER_GAP	0x8048u	// uint: the silence between a page's tones, ms (0-2000)
 #define CODEPLUG_KEY_W2_PAGER_DELAY	0x8049u	// uint: the silence before a page's first tone, ms (0-2000)

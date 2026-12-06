@@ -35,6 +35,9 @@
 #if CONFIG_ZONE_WRITE
 #include "codeplug/zone_edit.h"
 #endif
+#if CONFIG_CRASH_LOG
+#include "crash/crash.h"	// a crash that repeated: the safe start (radio_sm.h RADIO_SAFE_AFTER_CRASHES)
+#endif
 #if CONFIG_AIR_RAW
 #include "debuglink/debuglink_air.h"
 #endif
@@ -389,6 +392,16 @@ void radio_core_start(void)
 	// them. Here, not in radio_sm_init: its frame isn't live under the settings save down to the flash driver
 	zone_edit_settle();
 #endif
+	// A crash that repeated, of this build and not looked at yet: the radio starts in safe mode (crash-log.md). Before
+	// radio_sm_init, because what the init restores is what crashes it: the saved channel and VFO. The crash is still on
+	// screen, and the saved position is left alone until the radio saves one of its own
+	bool boot_safe = false;
+#if CONFIG_CRASH_LOG
+	const crash_record_t *crash_rec = crash_last();
+	boot_safe = crash_rec != NULL && !(crash_rec->flags & CRASH_F_SEEN) &&
+		    crash_rec->count >= RADIO_SAFE_AFTER_CRASHES;
+#endif
+	radio_sm_boot_safe(boot_safe);
 	radio_sm_init(&sm, hal_millis());
 #if CONFIG_DMR
 	dmr_call_set_wake(wake);

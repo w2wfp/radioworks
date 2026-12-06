@@ -11,18 +11,26 @@ bool radio_bcast_capable(void)
 	return CONFIG_BCAST_FM && (board.caps & CAP_BCAST_FM) != 0 && board.bcast != NULL;
 }
 
+// The band a board with the receiver tunes on it. A board that has the band but no working receiver (the DM-32: board.bcast
+// is NULL while its bring-up is open) still owns the range: 4.3's fallback plays it on the channel receiver, wide, and the
+// band is receive only. The edges are then the broadcast band's own
+#define RADIO_BCAST_BAND_LO_KHZ	65000u
+#define RADIO_BCAST_BAND_HI_KHZ	108000u
+
 bool radio_bcast_band(uint32_t hz)
 {
-	if (!radio_bcast_capable()) {
+	if (!CONFIG_BCAST_FM || (board.caps & CAP_BCAST_FM) == 0) {
 		return false;
 	}
+	uint32_t lo = board.bcast != NULL ? board.bcast->lo_khz : RADIO_BCAST_BAND_LO_KHZ;
+	uint32_t hi = board.bcast != NULL ? board.bcast->hi_khz : RADIO_BCAST_BAND_HI_KHZ;
 	uint32_t khz = hz / 1000u;
-	return khz >= board.bcast->lo_khz && khz <= board.bcast->hi_khz;
+	return khz >= lo && khz <= hi;
 }
 
 bool radio_bcast_channel(const channel_t *ch)
 {
-	return ch->mode == RADIO_MODE_FM && radio_bcast_band(ch->rx_hz);
+	return ch->mode == RADIO_MODE_FM && radio_bcast_capable() && radio_bcast_band(ch->rx_hz);
 }
 
 bool radio_bcast_tx_refused(uint32_t hz)

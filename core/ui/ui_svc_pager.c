@@ -30,18 +30,16 @@ void ui_svc_pager_dismiss(void)
 bool ui_svc_pager_last(char *name, uint8_t size, uint16_t *a_hz, uint16_t *b_hz)
 {
 	pager_cfg_t cfg;
-	if (!pager_last_page(&cfg, NULL)) {
+	uint8_t code = 0;
+	if (!pager_last_page(&cfg, NULL, &code)) {
 		return false;
 	}
-	// The name comes from the list the radio loaded: page i is the channel's own assignment
-	uint8_t idx = 0;
+	// The name comes from the code the pager decoded: the bank knows which of the channel's codes it was (paging.md 3.1)
+	uint8_t idx = (uint8_t)(code + 1u);
 	if (name != NULL && size != 0) {
 		name[0] = 0;
 	}
-	radio_view_t v;
-	radio_get_view(&v);
-	uint16_t n = v.channel_number;
-	if (n != 0 && codeplug_kv_get_at(CODEPLUG_KEY_W2_PAGER_CH, (uint16_t)(n - 1u), &idx, 1) == 1 && idx != 0 && name != NULL) {
+	if (name != NULL) {
 		uint8_t b[64];
 		int len = codeplug_kv_get(CODEPLUG_KEY_W2_PAGER_NAMES, b, sizeof b);
 		if (len > 0 && b[0] >= idx) {

@@ -6,6 +6,9 @@
 #include "config.h"
 #include "platform.h"
 #include "dmr_rfburst.h"
+#include "radio/pager.h"
+#include "radio/radio_sm.h"
+#include "radio/fm_audio.h"
 
 #if CONFIG_DIAG
 
@@ -40,11 +43,85 @@ static void put_x(out_t *o, uint32_t v, int digits)
 	}
 }
 
+#if CONFIG_PAGER
+// W2WFP: the paging lines come first on the screen (paging.md 7): is the pager armed on this channel, is the receiver's
+// audio copy running and how much of it the decoder has taken, what the decoder has heard, which path the last page sent
+// went out on (the board's PCM path, or the quiet tone generator a pager does not decode), and what the audio the decoder
+// is being fed actually looks like
+#define PAGER_DIAG_LINES 4
+static bool pager_diag_line(uint8_t i, char *buf, uint8_t len)
+{
+	out_t o = { buf, buf + len - 1 };
+	switch (i) {
+	case 0: {	// two-tone paging: armed on which channel and pager, and how many pages it has heard
+		uint32_t heard;
+		uint16_t ch;
+		uint8_t idx;
+		pager_stats(&heard, NULL, NULL, NULL);
+		radio_sm_pager_loaded(&ch, &idx);
+		put(&o, pager_on() ? "pg on c" : "pg off c");
+		put_u(&o, ch);
+		put(&o, " p");
+		put_u(&o, idx);
+		put(&o, " h");
+		put_u(&o, heard);
+		break;
+	}
+	case 1: {	// the receiver's copy of the audio: running, blocks drained, starts the board refused
+		uint32_t fblk, refused;
+		fm_audio_stats(&fblk, &refused);
+		put(&o, fm_audio_active() ? "fma on" : "fma off");
+		put(&o, " blk");
+		put_u(&o, fblk);
+		put(&o, " ref");
+		put_u(&o, refused);
+		break;
+	}
+	case 2: {	// the page last sent: the board's PCM path (1) or the quiet tone generator (0), its steps
+		uint8_t pcm, segs;
+		uint32_t n;
+		uint16_t a_hz, b_hz;
+		radio_sm_page_stats(&pcm, &segs, &n);
+		radio_sm_page_tones(&a_hz, &b_hz);
+		put(&o, "pgt ");
+		put_u(&o, n);
+		put(&o, pcm ? " pcm s" : " tone s");	// s: the steps that went out (lead-in, tones, gaps)
+		put_u(&o, segs);
+		put(&o, " ");				// and the pair, Hz: what the far radio was sent
+		put_u(&o, a_hz);
+		put(&o, "/");
+		put_u(&o, b_hz);
+		break;
+	}
+	case 3: {	// since the pager was armed: the loudest sample it has been fed, and the nearest a window came to a tone
+		uint32_t peak, share;
+		pager_probe(&peak, &share);
+		put(&o, "pk ");
+		put_u(&o, peak);
+		put(&o, " sh");
+		put_u(&o, share);
+		put(&o, "%");
+		break;
+	}
+	default:
+		return false;
+	}
+	*o.p = '\0';
+	return true;
+}
+#endif
+
 bool dm32_diag_line(uint8_t i, char *buf, uint8_t len)
 {
 	if (len == 0) {
 		return false;
 	}
+#if CONFIG_PAGER
+	if (i < PAGER_DIAG_LINES) {
+		return pager_diag_line(i, buf, len);
+	}
+	i -= PAGER_DIAG_LINES;
+#endif
 #if CONFIG_DMR
 	// The DMR modem counters first (bring-up), then the board readings
 	if (i < HRC_DMR_DIAG_LINES) {

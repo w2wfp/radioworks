@@ -4,6 +4,7 @@
 // the decoder that watches the received audio for the two tones in order, and the two minute alert that follows.
 #include <string.h>
 #include "radio/pager.h"
+#include "radio/pager_sine.h"
 #include "config.h"
 
 #if CONFIG_PAGER
@@ -330,6 +331,83 @@ uint8_t pager_page_steps(const pager_cfg_t *cfg, uint16_t gap_ms, uint16_t delay
 static beep_seg_t g_alert_snd[PAGER_ALERT_TONES];
 static uint8_t g_alert_n;
 
+// --- The page as PCM, for the board's FM transmit path (hal_afsk.h tx_gen_start) ---
+//
+// The tones go out as samples rather than through the modem's tone generator (hal_radio.h tx_tone) because a page's
+// tones are voice band, 288.5 Hz to 2468.2 Hz, and that generator's deviation field tops out near 1.5 kHz: a pager,
+// and this radio's own decoder on a second radio, want the 2.5 to 3 kHz an FM page is normally sent at. The same path
+// APRS and the MDC burst use carries it, so a board that sends those sends a page.
+
+// sin(2 pi ph / 2^32) in Q15, from the quarter table
+static int32_t sine_q15(uint32_t ph)
+{
+	uint32_t i = ph >> 24;		// 0..255: 256 steps to the cycle, so the top 8 bits index the quarter table
+	uint32_t q = i & 63u;
+	int32_t v;
+	switch (i >> 6) {
+	case 0: v = pager_sin_q15[q]; break;			// 0 to 90 degrees
+	case 1: v = pager_sin_q15[64u - q]; break;		// 90 to 180
+	case 2: v = -pager_sin_q15[q]; break;			// 180 to 270
+	default: v = -pager_sin_q15[64u - q]; break;		// 270 to 360
+	}
+	return v;
+}
+
+static void gen_step(pager_gen_t *g, uint8_t i)
+{
+	g->i = i;
+	g->pos = 0;
+	g->step_n = (uint32_t)g->seg[i].ms * g->fs / 1000u;
+	// The phase carries over the step boundary: two tones that meet join without a click
+	g->dp = g->seg[i].hz == 0 ? 0u : (uint32_t)(((uint64_t)g->seg[i].hz << 32) / g->fs);
+}
+
+void pager_gen_begin(pager_gen_t *g, const beep_seg_t *segs, uint8_t n, uint32_t fs_hz, int16_t amp)
+{
+	memset(g, 0, sizeof *g);
+	g->seg = segs;
+	g->n = n;
+	g->fs = fs_hz != 0 ? fs_hz : 8000u;
+	g->amp = amp;
+	if (n == 0 || segs == NULL) {
+		return;
+	}
+	gen_step(g, 0);
+	g->running = true;
+}
+
+uint16_t pager_gen_samples(pager_gen_t *g, int16_t *out, uint16_t max)
+{
+	if (!g->running || out == NULL) {
+		return 0;
+	}
+	// 2 ms of ramp at each tone's edges (beep.c's RAMP_SAMPLES at 8 kHz): a page starts and stops without a click
+	uint32_t ramp = g->fs / 500u;
+	uint16_t k = 0;
+	while (k < max) {
+		if (g->pos >= g->step_n) {
+			if ((uint8_t)(g->i + 1u) >= g->n) {
+				g->running = false;
+				break;
+			}
+			gen_step(g, (uint8_t)(g->i + 1u));
+		}
+		int32_t a = g->amp;
+		if (g->seg[g->i].hz != 0 && ramp != 0) {
+			uint32_t left = g->step_n - g->pos;
+			if (g->pos < ramp) {
+				a = (int32_t)((int64_t)g->amp * g->pos / ramp);
+			} else if (left < ramp) {
+				a = (int32_t)((int64_t)g->amp * left / ramp);
+			}
+		}
+		out[k++] = (int16_t)(g->seg[g->i].hz == 0 ? 0 : (int32_t)(((int64_t)sine_q15(g->ph) * a) >> 15));
+		g->ph += g->dp;
+		g->pos++;
+	}
+	return k;
+}
+
 bool pager_alert_rec_decode(const uint8_t *v, int len, beep_seg_t out[PAGER_ALERT_TONES], uint8_t *n)
 {
 	uint8_t b[PAGER_ALERT_REC_LEN];
@@ -390,6 +468,10 @@ uint8_t pager_alert_steps(beep_seg_t out[PAGER_ALERT_STEPS])
 #define PAGER_SHARE_Q16		26214	// 30% of the window's energy in the tone bin: a page is a loud single tone
 #define PAGER_MIN_RMS		24	// a quieter window is noise, never a tone
 
+// The highest level and the best tone share seen since the pager was last armed: what the Diagnostics screen's probe
+// line reads back (pager_probe). The highest, not the last window's, because the screen is read after the page
+static uint16_t probe_peak, probe_share;
+
 static int32_t tone_share(int64_t s1, int64_t s2, int32_t coef, uint32_t n, int64_t energy)
 {
 	if (energy <= 0 || n == 0) {
@@ -448,6 +530,7 @@ void pager_rx_reset(pager_rx_t *r)
 	memset(r->s1, 0, sizeof r->s1);
 	memset(r->s2, 0, sizeof r->s2);
 	r->energy = 0;
+	r->wpeak = 0;
 	r->ms = 0;
 	r->quiet_ms = 0;
 	r->at_ms = 0;
@@ -456,6 +539,8 @@ void pager_rx_reset(pager_rx_t *r)
 void pager_rx_start(pager_rx_t *r, const pager_cfg_t *cfg, uint32_t fs_hz)
 {
 	memset(r, 0, sizeof *r);
+	probe_peak = 0;
+	probe_share = 0;
 	r->fs = fs_hz != 0 ? fs_hz : 8000u;
 	if (cfg == NULL) {
 		return;
@@ -512,6 +597,7 @@ static void window_reset(pager_rx_t *r)
 	memset(r->s1, 0, sizeof r->s1);
 	memset(r->s2, 0, sizeof r->s2);
 	r->energy = 0;
+	r->wpeak = 0;
 }
 
 static void window_decide(pager_rx_t *r)
@@ -524,19 +610,33 @@ static void window_decide(pager_rx_t *r)
 	int64_t floor_e = (int64_t)n * PAGER_MIN_RMS * PAGER_MIN_RMS;
 	bool hit[PAGER_TONES_MAX] = { false };
 	bool any = false;
-	if (r->energy > floor_e) {
-		for (uint8_t i = 0; i < r->tones && i < PAGER_TONES_MAX; i++) {
-			if (tone_share(r->s1[i], r->s2[i], r->coef[i], n, r->energy) >= PAGER_SHARE_Q16) {
-				hit[i] = true;
-				any = true;
-			}
+	int32_t best = 0;
+	for (uint8_t i = 0; i < r->tones && i < PAGER_TONES_MAX; i++) {
+		int32_t share = tone_share(r->s1[i], r->s2[i], r->coef[i], n, r->energy);
+		if (share > best) {
+			best = share;	// the diagnostics' line: the nearest tone's share, whether or not it matched
 		}
+		if (r->energy > floor_e && share >= PAGER_SHARE_Q16) {
+			hit[i] = true;
+			any = true;
+		}
+	}
+	if (r->wpeak > probe_peak) {
+		probe_peak = r->wpeak;		// the loudest sample the decoder has been fed since it was armed
+	}
+	uint16_t share_pct = (uint16_t)((uint32_t)best * 100u / 65536u);
+	if (share_pct > probe_share) {
+		probe_share = share_pct;	// and the nearest any window came to one of the page's tones
 	}
 	if (any) {
 		r->quiet_ms = 0;
 	} else {
 		r->quiet_ms = (uint16_t)(r->quiet_ms + ms);
-		if (r->quiet_ms > PAGER_RESET_MS) {
+		// A page's tones may be up to PAGER_AB_WINDOW_MS apart once the first has run (a console's Delay, this radio's
+		// own gap key); a tone that stops for PAGER_RESET_MS with nothing heard yet restarts the sequence
+		bool ran = r->state != PAGER_RX_IDLE && r->ms >= r->need_ms[r->idx];
+		uint32_t reset = ran ? PAGER_AB_WINDOW_MS : PAGER_RESET_MS;
+		if (r->quiet_ms > reset) {
 			r->state = PAGER_RX_IDLE;	// a tone that stops for this long restarts the sequence
 			r->idx = 0;
 			r->ms = 0;
@@ -586,6 +686,10 @@ void pager_rx_feed(pager_rx_t *r, const int16_t *pcm, int n)
 	}
 	for (int i = 0; i < n; i++) {
 		int64_t x = pcm[i];
+		int64_t ax = x < 0 ? -x : x;
+		if (ax > r->wpeak) {
+			r->wpeak = (uint16_t)(ax > 0xFFFF ? 0xFFFF : ax);	// the diagnostics' level line
+		}
 		if (r->state != PAGER_RX_HEARD) {
 			for (uint8_t k = 0; k < r->tones && k < PAGER_TONES_MAX; k++) {
 				int64_t s = x + ((r->coef[k] * r->s1[k]) >> 15) - r->s2[k];
@@ -616,10 +720,16 @@ pager_rx_state_t pager_rx_state(const pager_rx_t *r)
 	return (pager_rx_state_t)r->state;
 }
 
-// --- The radio's one pager ---
+// --- The radio's pager bank ---
+// The channel's codes (up to PAGER_CODES_MAX), each decoded off the same audio: one decoder per code, because the codes
+// of a dispatch channel are the department's several stations and any of them may come (paging.md 3.1). A matched code
+// costs nothing more: pager_rx_feed leaves a HEARD decoder alone until the radio task takes the page
 
-static pager_rx_t g_rx;
-static pager_cfg_t g_cfg;
+static pager_rx_t g_rx[PAGER_CODES_MAX];
+static pager_cfg_t g_cfg[PAGER_CODES_MAX];
+static uint8_t g_code[PAGER_CODES_MAX];	// the codeplug pager index each code was read from
+static uint8_t g_n;			// codes in the bank
+static uint8_t g_hit;			// the code the page heard last came on
 static bool g_armed;
 static bool g_alert;
 static bool g_have_page;
@@ -627,22 +737,39 @@ static uint32_t g_page_at;
 static uint32_t g_alert_from;
 static uint32_t g_heard, g_alerts, g_blocks, g_dropped;
 
-void pager_use(const pager_cfg_t *cfg, uint32_t fs_hz)
+void pager_use_codes(const pager_cfg_t *cfgs, const uint8_t *codes, uint8_t n, uint32_t fs_hz)
 {
 	pager_alert_dismiss();
-	memset(&g_cfg, 0, sizeof g_cfg);
 	g_armed = false;
 	g_have_page = false;
-	if (cfg == NULL) {
-		pager_rx_start(&g_rx, NULL, fs_hz);
+	g_hit = 0;
+	g_n = 0;
+	if (n > PAGER_CODES_MAX) {
+		n = PAGER_CODES_MAX;
+	}
+	if (cfgs == NULL || n == 0) {
+		pager_rx_start(&g_rx[0], NULL, fs_hz);
 		return;
 	}
-	g_cfg = *cfg;
-	pager_rx_start(&g_rx, &g_cfg, fs_hz);
-	g_armed = pager_rx_armed(&g_rx);
-	if (!pager_resolve(&g_cfg)) {
-		g_armed = false;
+	for (uint8_t i = 0; i < n; i++) {
+		pager_cfg_t c = cfgs[i];
+		if (!pager_resolve(&c)) {
+			continue;		// a code this firmware can't use pages nobody
+		}
+		pager_rx_start(&g_rx[g_n], &c, fs_hz);
+		if (!pager_rx_armed(&g_rx[g_n])) {
+			continue;
+		}
+		g_cfg[g_n] = c;
+		g_code[g_n] = codes != NULL ? codes[i] : g_n;
+		g_n++;
 	}
+	g_armed = g_n != 0;
+}
+
+void pager_use(const pager_cfg_t *cfg, uint32_t fs_hz)
+{
+	pager_use_codes(cfg, NULL, cfg != NULL ? 1u : 0u, fs_hz);
 }
 
 bool pager_on(void)
@@ -652,19 +779,37 @@ bool pager_on(void)
 
 bool pager_audio(const int16_t *pcm, int n)
 {
+	bool heard = false;
 	if (!g_armed) {
 		return false;
 	}
 	g_blocks++;
-	pager_rx_state_t was = pager_rx_state(&g_rx);
-	pager_rx_feed(&g_rx, pcm, n);
-	return was != PAGER_RX_HEARD && pager_rx_state(&g_rx) == PAGER_RX_HEARD;
+	for (uint8_t i = 0; i < g_n; i++) {
+		pager_rx_state_t was = pager_rx_state(&g_rx[i]);
+		pager_rx_feed(&g_rx[i], pcm, n);
+		heard = heard || (was != PAGER_RX_HEARD && pager_rx_state(&g_rx[i]) == PAGER_RX_HEARD);
+	}
+	return heard;
 }
 
 bool pager_poll(uint32_t now_ms)
 {
 	bool changed = false;
-	if (g_armed && pager_rx_take(&g_rx)) {
+	bool got = false;
+	// Every code that matched: the first names the page, the rest are pages heard while the screen is already
+	// flashing (pager_stats' dropped)
+	for (uint8_t i = 0; i < g_n; i++) {
+		if (!pager_rx_take(&g_rx[i])) {
+			continue;
+		}
+		if (!got) {
+			got = true;
+			g_hit = i;
+		} else {
+			g_dropped++;
+		}
+	}
+	if (got) {
 		g_heard++;
 		g_have_page = true;
 		g_page_at = now_ms;
@@ -703,18 +848,31 @@ void pager_alert_dismiss(void)
 	g_alert = false;
 }
 
-bool pager_last_page(pager_cfg_t *cfg, uint32_t *now_ms)
+bool pager_last_page(pager_cfg_t *cfg, uint32_t *now_ms, uint8_t *code)
 {
 	if (!g_have_page) {
 		return false;
 	}
 	if (cfg != NULL) {
-		*cfg = g_cfg;
+		*cfg = g_cfg[g_hit];
 	}
 	if (now_ms != NULL) {
 		*now_ms = g_page_at;
 	}
+	if (code != NULL) {
+		*code = g_code[g_hit];
+	}
 	return true;
+}
+
+void pager_probe(uint32_t *peak, uint32_t *share)
+{
+	if (peak != NULL) {
+		*peak = probe_peak;
+	}
+	if (share != NULL) {
+		*share = probe_share;
+	}
 }
 
 void pager_stats(uint32_t *heard, uint32_t *alerts, uint32_t *blocks, uint32_t *dropped)

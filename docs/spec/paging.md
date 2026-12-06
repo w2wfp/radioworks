@@ -157,6 +157,21 @@ uses a pager is key `0x8045`: byte n - 1 is the pager's index + 1, and 0 (or no 
 whose byte names a pager the list no longer has reads as no pager, so deleting a pager in the CPS clears it
 everywhere.
 
+**A channel's several codes.** A dispatch channel pages a department's stations one after another — engine 1, medic 3,
+chief 9 — and each station opens on a code of its own, so a channel may carry up to ten (`PAGER_CODES_MAX` in
+`core/radio/pager.h`, and the CPS's limit too). The list is a *group*: key `0x8060 + g` (0x8060-0x809F, 64 of them, 11
+bytes at `CODEPLUG_PAGER_GROUP_LEN`): a count of 1 to 10, then that many pager indexes + 1, the unused slots 0. The
+channel that uses a group is key `0x804B`: byte n - 1 is the group + 1, and 0 (or no byte) leaves the channel on the
+single code 0x8045 names. A group wins over 0x8045, so a channel with two codes needs no byte there; the CPS writes a
+channel's one code to 0x8045 exactly as before, and two or more to a group, one group shared by the channels that carry
+the same list.
+
+The radio decodes every code of the group at once: one decoder per code, each with its own bins, all fed the same audio
+(`core/radio/pager.c`). Ten codes of the plan's tones at 8 kHz are 1.4 KB of RAM and a few million multiplies a second,
+which the radio task's FM audio drain carries; a code this firmware can't resolve is not armed at all, so the cost
+follows the codes a channel actually has. The alert names the code that opened it, by its own pager name, because the
+bank keeps the codeplug index each code was read from.
+
 Two kinds, because the two ways people know their code:
 
 - **Two-tone**: the two frequencies are typed in. This is what a system that publishes its tones uses.
@@ -181,7 +196,10 @@ other advanced tabs, laid out as the 2-tone (Analog) page of a Kenwood's KPG is 
   has the duration of the 3rd and of the 4th beside them, 0 to 60 s each (3.1), an empty one being the 2nd tone's.
   Then the **gap time [ms]**,
   the silence between the tones, and the **first tone delay time [ms]**, the silence before the first: both are the
-  radio's, keys 0x8048 and 0x8049, and every page keys with them. Finally the page's **sidetone** (key 0x804A): the
+  radio's, keys 0x8048 and 0x8049, and every page keys with them. The lead-in is never shorter than
+  `PAGER_LEAD_MS` (400 ms, `core/radio/pager.h`) even when the delay is set to 0: a page that starts its first tone
+  the instant the carrier appears loses the head of tone A to the far receiver's mute opening, and a decoder that
+  measures tone A (a Kenwood's 2-tone decode does) then never opens. Finally the page's **sidetone** (key 0x804A): the
   page played through the speaker as it goes out.
 - **Decode**: the page's name and kind, then either the QCII cap code or the tones — how many (2, 3 or 4) and A, B, C
   and D in Hz. These are the tones the radio listens for; the two a page sends are A and B.
@@ -189,8 +207,9 @@ other advanced tabs, laid out as the 2-tone (Analog) page of a Kenwood's KPG is 
 
 The box under it lists the channels that use it, so a pager nobody pages with is visible as such.
 
-The channel's own row is in Mode/Channel's Channel Information, **Pager**, on an analog (FM) channel: None, or one of
-the tab's pagers by name. It stores only the index. Deleting a pager clears the assignment of every channel that had
+The channel's own row is in Mode/Channel's Channel Information, **Pager**, on an analog (FM) channel: None, one of
+the tab's pagers by name, or the count of the codes it carries. It opens the list to add pagers to the channel or
+take them off, ten at most, and stores only their indexes. Deleting a pager clears it from every channel that had
 it, and copying one leaves those channels on the copy.
 
 ## 4. QCII: the plan
@@ -230,6 +249,9 @@ When the pair is heard:
   screen flashes.
 - The screen flashes red and white for **two minutes**. OKAY, or the home/clear key, ends it sooner. So does the
   radio leaving the channel (a channel change, or a scan stop that does not come back to it).
+- **A scan holds still while the alert is up** (`radio_sm.c`'s `scan_service`): the page stopped the scan on its
+  channel, and the two minutes are not cut short by the next stop's channel change. The stop's own timers are
+  left as they are, so the sweep goes on from there when the alert ends or is cleared.
 - A page heard while an alert is already up does not restart the clock: the screen is already flashing, and the
   count of those is kept (`pager_stats`' dropped).
 
@@ -242,7 +264,9 @@ Timing (`pager_poll` in the radio task): the alert starts the moment the radio t
 
 - **Red and white, every 400 ms**, the colours fixed rather than the theme's (`ui_draw_pager`, `core/ui/ui_screens.c`):
   a dark, light or night theme flashes the same red and white. On a one bit panel the whole screen inverts instead, so
-  the words on it say what it is: **PAGE**, the pager's name, the tones that opened it and the seconds left.
+  the words on it say what it is: **PAGE** and the pager's name. The tones that opened it and the seconds left are not
+  shown: which pair a pager opens on is the system's business and not the operator's, and a countdown pulls the eye off
+  the words that say what the screen is.
 - **OKAY, or Back (the home / clear key), clears it at once** (`ui_pager_key`, `core/ui/ui_app.c`); the two minutes
   running out clears it by itself, and so does the radio leaving the channel.
 - It is pushed and popped by `ui_app_tick`, which also asks for a frame every 400 ms for the flash, so nothing else has
@@ -285,11 +309,12 @@ What goes on air, per mode:
 
 | Mode | How the tones go out | State |
 |---|---|---|
-| FM | the tone generator keyed on the FM modulator, as the signaling tones already go out (`core/radio/rtx` path, `CONFIG_FM_TX_TONES`) | next |
+| FM | the tones as PCM through the modem's prompt FIFO (`hal_afsk.h` `tx_gen_start`, the path APRS and the MDC burst use), at about 60 % of the channel's rated deviation: `PAGER_FM_AMP` at 25 kHz, `PAGER_FM_AMP_NARROW` at 12.5 kHz (the samples are the deviation on this path, so the wide value fills a narrow channel twice over). The modem's own tone generator stops near 1.5 kHz of deviation, short of what a page goes out at | built |
 | DMR, NXDN, P25 | the tones as the call's first frames, through the voice encoder (`beep_gen_t` into the AMBE/IMBE path, as `sigtone.c`'s air copy does) | next |
 | all | the tones on the speaker too, so the operator hears what was sent | next |
 
-`pager_page_steps()` gives the radio the steps to send: the lead-in silence (`delay`, key 0x8049), the page's encode
+`pager_page_steps()` gives the radio the steps to send: the lead-in silence (`delay`, key 0x8049, and no less than
+`PAGER_LEAD_MS`), the page's encode
 tone 1 for its length (tone A where the record has no pair of its own), the gap (0x8048), then its encode tone 2 — or
 the lead-in and the second tone alone for a group call. It is the same `beep_seg_t`
 chain the beep engine and the signaling tones use, so the transmit side needs no new generator, and a silent step is a
@@ -309,7 +334,7 @@ digital channel where the vocoder's gain moves.
 |---|---|
 | idle | the page's first tone present: to A. (Its second tone alone, on a page with no first tone: to B — a group call) |
 | A | the tone being listened for has run its length and the next tone of the page is present: to the next tone, or to B when that was the page's last |
-| B | the page's last tone has run its length: matched. No tone for 300 ms: back to idle |
+| B | the page's last tone has run its length: matched. No tone for 300 ms: back to idle. Between two tones: 2 s once the one being waited on has run its length (`PAGER_AB_WINDOW_MS`) |
 | matched | `pager_rx_take` (the radio task's), and the alert starts |
 
 Each tone's length is taken 200 ms short, because no sender's timing is exact and a page one window short of its
@@ -329,10 +354,10 @@ block and one record read at the channel change.
 
 ## 9. Limits
 
-- One pager per channel, and one channel at a time: the radio decodes the channel it is on, plus wherever a zone
-  scan stops long enough, because the decoder is fed by the voice path that is playing.
+- Up to ten page codes per channel (3.1), and one channel at a time: the radio decodes the channel it is on, plus
+  wherever a zone scan stops long enough, because the decoders are fed by the voice path that is playing.
 - A page carries two, three or four tones (`PAGER_TONES_MAX`); what it sends is its first two, so a page is sent with
   the lead-in, the gap and the two tones, at most eight steps (`PAGER_STEPS_MAX`, inside the beep engine's ten).
 - The decode is on the audio, so it is as good as that audio: a heavily compressed digital call with a low-bit-rate
   vocoder can smear a tone pair that is 8 Hz apart. The plan's other groups (20 Hz apart and more) are unaffected.
-- The FM route on the DM-32 is not built (2.2).
+- A gap between the tones up to `PAGER_AB_WINDOW_MS` (2 s) still pages once the first tone has run: a console's Delay, and this radio's own gap key 0x8048, are inside that window.

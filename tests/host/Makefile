@@ -191,10 +191,25 @@ TESTS   += airQueueTest
 airQueueTest: airQueueTest.c fuzz.h $(CORE)/dmr/dmrAirQueue.c $(CORE)/dmr/dmrAirQueue.h $(DATA) $(FRAME)
 	$(CC) $(CFLAGS) -Wshadow -o $@ airQueueTest.c $(CORE)/dmr/dmrAirQueue.c $(DATA) $(FRAME)
 
-# Signaling tones: which outputs sound where, the presets and the sample generator
+# The Capacity Plus follower (core/dmr/trunk/cp_ms.c): the site's LSNs, the rest channel, the voice grant's slot and
+# group, and the timers a radio not in the call follows
 TESTS   += cpTest
 cpTest: cpTest.c $(CORE)/dmr/trunk/cp_ms.c $(CORE)/dmr/trunk/cp_ms.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ cpTest.c $(CORE)/dmr/trunk/cp_ms.c
+
+# A Capacity Plus system record (core/dmr/trunk/cp_plug.c): the block's fields, its refusals, the engine's settings
+TESTS   += cpPlugTest
+CPPLUG   = $(CPTAG) $(CORE)/codeplug/codeplug_records.c $(CORE)/codeplug/codeplug_tag.c \
+           $(CORE)/codeplug/codeplug_talk.c $(CORE)/dmr/trunk/cp_plug.c
+
+cpPlugTest: cpPlugTest.c $(CPPLUG) $(wildcard $(CORE)/codeplug/*.h $(CORE)/dmr/trunk/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_DMR_TRUNK=1 -o $@ cpPlugTest.c $(CPPLUG)
+
+run: run-cp
+run-cp: cpTest cpPlugTest
+	./cpTest
+	./cpPlugTest
+.PHONY: run-cp
 
 TESTS   += pagerTest
 pagerTest: pagerTest.c $(CORE)/radio/pager.c $(CORE)/radio/pager.h $(CORE)/radio/beep.h $(ROOT)/hal/hal_audio.h
@@ -312,6 +327,7 @@ TESTS   += radioCoreTest inputTest switchFollowTest quadratureTest serialmicTest
 # A Tier III trunked system on the radio (radio_sm.c's trunk block): the engine and what it reads PDUs with
 T3RADIO := $(CORE)/radio/radio_trunk.c $(CORE)/radio/radio_trunk_cp.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/codeplug/codeplug_records.c \
            $(CORE)/dmr/trunk/t3_ms.c $(CORE)/dmr/trunk/t3_pdu.c $(CORE)/dmr/trunk/t3_sys.c \
+           $(CORE)/dmr/trunk/cp_ms.c $(CORE)/dmr/trunk/cp_plug.c \
            $(CORE)/dmr/trunk/t3_plan.c sim/codeplug_copy_stub.c $(RXSEEN)
 # With the DMR call stack, the AMBE voice glue and the simulated modem behind board.dmr
 RFEAT   := $(CORE)/radio/scan.c $(CORE)/radio/beep.c $(CORE)/radio/sigtone.c $(CORE)/radio/battery.c $(CORE)/radio/roam.c $(CORE)/radio/radio_am.c $(CORE)/radio/radio_bcast.c \

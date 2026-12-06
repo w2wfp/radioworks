@@ -116,11 +116,21 @@ Digital monitor calls don't teach it anything. It learns from a repeater; in dir
 | **Text messages** | **OK**, **2** (Messages) to read them. A banner shows when one arrives; press **#** while it is up to open it |
 | **Simple mode talkgroup names** | Radio tab, **Talkgroup display**: number and name, number only, or name only |
 
-## DMR trunking (Tier III)
+## DMR trunking
 
-RadioWorks can follow ETSI Tier III trunked systems. In **Mode/Channel**, make a system with protocol **DMR Trunked
-(Tier III)**. It does **not** do Capacity Plus, Connect Plus or other brand systems. One-step import for DMR trunked
-systems is the next goal on [Ko-fi](https://ko-fi.com/w2wfp).
+RadioWorks can follow two kinds of trunked system, and both are made in **Mode/Channel**:
+
+* **ETSI Tier III** systems, as protocol **DMR Trunked (Tier III)**.
+* **Capacity Plus** and **Linked Capacity Plus** sites, as a system of their own kind. Paste a RadioReference page for
+the site into **Imports** and it becomes that system, with the site's repeaters and its talkgroups.
+
+A Capacity Plus site is **listened** to, not used: the radio finds the site's rest channel, moves with it, plays the
+calls of the talkgroups you gave it, and never registers, affiliates or transmits, so the site does not know the radio
+is there. Capacity Plus talkgroups are 8 bits wide, so an address above 255 cannot be followed; the CPS says so on
+the **Problems** tab rather than quietly keeping the wrong group.
+
+Connect Plus, Linked Capacity Plus's roaming between sites, and Hytera XPT are not followed. One-step import for DMR
+Tier III systems is the next goal on [Ko-fi](https://ko-fi.com/w2wfp).
 
 ## DMR checklist when you can't hear a repeater
 

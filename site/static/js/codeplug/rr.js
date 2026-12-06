@@ -12,21 +12,22 @@
 // outside 420-430 MHz (land mobile near the Canadian border), and the caller allows that; anything else is a scanner
 // entry until its owner says otherwise.
 //
-// A whole trunked system page (parseRrSystem, importRrSystem): a P25 page's identity (System ID, WACN, NAC) or a DMR
-// Tier III page's sites, with its control channels, make a trunked system, and its talkgroup tables that system's
-// receive-only talkgroup channels, a zone per category. A TMR brand page (Capacity Plus, Connect Plus, XPT) is a
+// A whole trunked system page (parseRrSystem, importRrSystem): a P25 page's identity (System ID, WACN, NAC), a DMR
+// Tier III page's sites, with its control channels, or a Capacity Plus page's repeaters make a trunked system, and its
+// talkgroup tables that system's receive-only talkgroup channels, a zone per category. A Connect Plus or XPT page is a
 // protocol the radio can't track: its sites' frequencies can come in as plain DMR channels. Other trunking (Motorola
 // Type II, EDACS, LTR) is refused. Only Phase 1 (FDMA) P25 voice can be decoded: the page's System Type doesn't decide,
 // the talkgroups' own mode does (D FDMA, T TDMA), and TDMA ones are left out.
 import { parse as parseCsv, stringify as toCsv, detect as detectTable, importTable } from "./csv.js";
 import { parseTone } from "./fields.js";
-import { LIMITS } from "./records.js";
+import { LIMITS, ZONE_EXT_CH, zoneLayout } from "./records.js";
 import { encode, listenBand, newChannel, newContact, numberAll, radioBandOk } from "./model.js";
 import { decodeArea, KV_HDR, KV_SIZE } from "./kv.js";
 import { MODE_LIMITS, newSystem, setKind, syncModes } from "./channelmodes.js";
 import { NAC_ANY } from "./mode_p25.js";
 import { T3_CHANS, T3_CTRL } from "./mode_t3.js";
 import { fits, protoFor, SYSTEMS_MAX, TRUNK } from "./kpg.js";
+import { CP_REPS, newCpSystem } from "./mode_cp.js";
 
 export class RrError extends Error {
 	constructor(code, params = {}) {
@@ -350,7 +351,12 @@ export function importRr(m, p, opts = {}) {
 	return result({ channels: made.length, zones, contacts: 0 });
 }
 
-// Zones for new channels ([{section, c}]): one per section (split at 80 channels), or one. With o.mergeZones a zone of
+// Channels a zone of this codeplug holds: the stock record's 80 (or the older layout's 16) plus the extension, never more
+// than the editor's 100. The model's validation refuses a longer zone, and the write with it, so an import must not make
+// one: a codeplug that came from a radio with the older zone records holds 36
+const zoneMax = (m) => (m.base ? Math.min(zoneLayout(m.base.bytes) + ZONE_EXT_CH, LIMITS.zoneChannels) : LIMITS.zoneChannels);
+
+// Zones for new channels ([{section, c}]): one per section (split at the zone's capacity), or one. With o.mergeZones a zone of
 // the section's name takes them first (a system imported again adds to its zones). Returns how many were made
 function makeZones(m, made, o, note) {
 	const groups = new Map();
@@ -360,22 +366,23 @@ function makeZones(m, made, o, note) {
 		groups.get(k).push(c);
 	}
 	let zones = 0;
+	const per = zoneMax(m);
 	for (const [name, all] of groups) {
 		let list = all, first = 1;
 		const have = o.mergeZones ? m.zones.find((z) => z.name === shorten(name || o.zoneName, LIMITS.name)) : null;
 		if (have) {
-			const n = Math.max(0, LIMITS.zoneChannels - have.channels.length);
+			const n = Math.max(0, per - have.channels.length);
 			have.channels.push(...list.slice(0, n));
 			list = list.slice(n);
 			first = 2;
 		}
-		for (let i = 0; i < list.length; i += LIMITS.zoneChannels) {
+		for (let i = 0; i < list.length; i += per) {
 			if (m.zones.length >= LIMITS.zones) {
 				note("too_many_zones");
 				return zones;
 			}
-			const n = i / LIMITS.zoneChannels + first, suffix = n > 1 ? ` ${n}` : "";
-			m.zones.push({ name: shorten(name || o.zoneName, LIMITS.name - suffix.length) + suffix, channels: list.slice(i, i + LIMITS.zoneChannels), slot: null });
+			const n = i / per + first, suffix = n > 1 ? ` ${n}` : "";
+			m.zones.push({ name: shorten(name || o.zoneName, LIMITS.name - suffix.length) + suffix, channels: list.slice(i, i + per), slot: null });
 			zones++;
 		}
 	}
@@ -418,6 +425,11 @@ function importTalkgroups(m, p, o, note) {
 			const id = Number(clean(r.dec));
 			if (!Number.isInteger(id) || id <= 0 || id > 0xFFFFFF) {
 				note("bad_talkgroup");
+				continue;
+			}
+			// a protocol whose addresses are narrower (Capacity Plus's 8-bit group address) can't follow the rest
+			if (o.maxId != null && id > o.maxId) {
+				note("addr_range", 1);
 				continue;
 			}
 			// TDMA (Phase II) voice can't be decoded: skipped, not imported as a channel that would stay silent
@@ -521,12 +533,13 @@ const numIn = (s) => {
 	return x ? Number(x[1]) : null;
 };
 
-// DMR's standard trunking (Tier III, and Capacity Max, which is Tier III): "dmrt"; the manufacturers' own (Capacity
-// Plus, Connect Plus, Linked Capacity Plus, Hytera XPT, a non-standard Tier III): "dmr", refused; P25 by its system
-// type: "p25"; the rest (Motorola Type II, EDACS, LTR, NXDN): "other". A Type II system with P25 voice is still Type
-// II: the type decides
+// DMR's standard trunking (Tier III, and Capacity Max, which is Tier III): "dmrt"; Capacity Plus and Linked Capacity
+// Plus: "capplus", which the radio follows (mode_cp.js); the manufacturers' other own protocols (Connect Plus, Hytera
+// XPT, a non-standard Tier III): "dmr", refused; P25 by its system type: "p25"; the rest (Motorola Type II, EDACS,
+// LTR, NXDN): "other". A Type II system with P25 voice is still Type II: the type decides
 function trunkProto(type, voice) {
 	const t = `${type} ${voice}`;
+	if (/capacity\s*plus/i.test(t) && !/connect\s*plus/i.test(t)) return "capplus";
 	if (/\bDMR\b|\bxpt\b|capacity\s*(max|plus)|connect\s*plus|linked\s*capacity|tier\s*(3|iii)\b|\bTRBO\b/i.test(t)) {
 		const standard = /tier\s*(3|iii)\b|capacity\s*max/i.test(t) &&
 			!/non[- ]?standard|\bxpt\b|capacity\s*plus|connect\s*plus|linked\s*capacity/i.test(t);
@@ -622,15 +635,19 @@ export function parseRrSystem(text) {
 			}
 			// "424.8625": a frequency on its own. "02 424.425", "02424.425": the page's channel number first. An LCN is
 			// 1 or 2 digits before a 3-digit MHz, so a plain frequency is tried first (424.8625 is not 42 + 4.8625)
+			// A frequency has five decimals at most. The page's chips are inline elements: a copy can run them together
+			// with no space at all ("460.3625Ctrl460.425", "453.150453.2375"), so the number ends where the next chip's
+			// whole MHz begins, or where its Ctrl tag's letter does
+			const FREQ_END = "(?=$|[^\\d.]|\\d{3,4}\\.)";
 			let hz = null, lcn = null, len = 0, x;
-			if ((x = /^(\d{3,4}\.\d{1,6})/.exec(rest))) {
+			if ((x = new RegExp(`^(\\d{3,4}\\.\\d{1,5})${FREQ_END}`).exec(rest))) {
 				hz = mhz(x[1]);
 				len = x[0].length;
-			} else if ((x = /^(\d{1,2})\s*(\d{3}\.\d{1,6})/.exec(rest))) {
+			} else if ((x = new RegExp(`^(\\d{1,2})\\s*(\\d{3}\\.\\d{1,5})${FREQ_END}`).exec(rest))) {
 				hz = mhz(x[2]);
 				lcn = Number(x[1]);
 				len = x[0].length;
-			} else if ((x = /^(\d{2}\.\d{1,6})/.exec(rest))) {
+			} else if ((x = new RegExp(`^(\\d{2}\\.\\d{1,5})${FREQ_END}`).exec(rest))) {
 				hz = mhz(x[1]);
 				len = x[0].length;
 			}
@@ -641,8 +658,9 @@ export function parseRrSystem(text) {
 				rest = rest.slice(gap + 1);
 				continue;
 			}
-			// an older copy marks a control channel on the frequency itself ("852.1125c", "852.1125 CTRL")
-			const marked = /^\s*(?:c|ctrl)\b/i.exec(rest.slice(len));
+			// an older copy marks a control channel on the frequency itself ("852.1125c", "852.1125 CTRL"); a copy
+			// that ran the chips together has the tag right against the next one ("460.3625Ctrl460.425")
+			const marked = /^\s*(?:ctrl|c)(?=\s|\d|$)/i.exec(rest.slice(len));
 			if (marked) len += marked[0].length;
 			// its colour code, where the page gives one ("(CC 3)"): kept, else the field takes any
 			const ccx = /^\s*\(?\s*cc\s*(\d{1,2})\s*\)?/i.exec(rest.slice(len));
@@ -675,6 +693,23 @@ export function parseRrSystem(text) {
 		if (cells.length > 2 && /^\d{1,3}$/.test(clean(cells[0])) && /^\(\s*[0-9A-Za-z]{1,3}\s*\)$/.test(clean(cells[1]))) {
 			cells[0] = `${clean(cells[0])} ${clean(cells[1])}`;
 			cells.splice(1, 1);
+		}
+		// A copy can break the table into one cell a line: the site's RFSS and its number on a line each, then its NAC
+		// ("1 (1)", "001 (1)", "2A0"). That is a site's card, its name on the next line and its frequencies after it
+		if (!cols && one.length === 1) {
+			const pair = /^(\d{1,3})\s*(?:\(\s*[0-9A-Za-z]{1,3}\s*\))?$/;
+			const lone = (n) => {
+				const x = lines[n]?.filter((c) => c !== "");
+				return x?.length === 1 ? x[0] : null;
+			};
+			const a = pair.exec(one[0]), b = pair.exec(lone(j + 1) ?? ""), c = lone(j + 2);
+			if (a && b && c && /^[0-9A-F]{3}$/i.test(c)) {
+				const name = lone(j + 3);
+				const hasName = name != null && !/^\d/.test(name) && !/freqs?\b/i.test(name);
+				site({ rfss: Number(a[1]), site: Number(b[1]), nac: parseInt(c, 16), name: hasName ? name : "" });
+				j += hasName ? 3 : 2;	// the name and county lines after the card are the next loop's
+				continue;
+			}
 		}
 		const low = cells.map((c) => c.toLowerCase());
 		if (one.length >= 3 && low.includes("site") && low.some((c) => /^freq/.test(c))) {
@@ -798,6 +833,10 @@ export function previewRrSystem(sp, opts = {}) {
 	return {
 		sites: live.length, controls, unmarked: live.filter((s) => !s.marked).length,
 		talkgroups: tg.rows, categories: tg.sections, encrypted: tg.encrypted, partial: tg.partial, phase2: tg.phase2, deprecated: tg.skipped,
+		// Capacity Plus: the repeaters the page's sites give, of the pool the radio keeps
+		capplus: sp.proto === "capplus",
+		repeaters: sp.proto === "capplus" ? Math.min(cpRepeaters(sp).length, CP_REPS) : 0,
+		repsLeft: sp.proto === "capplus" ? Math.max(0, cpRepeaters(sp).length - CP_REPS) : 0,
 		// about whether all of it fits the radio's settings area (an empty codeplug's): else the import says what it left out
 		// (a DMR system has no site entries: its sites are their control channels)
 		// a DMR system runs from its first T3_CHANS channels, T3_CTRL of them control channels: what the radio scans
@@ -818,8 +857,9 @@ export function previewRrSystem(sp, opts = {}) {
 export function importRrSystem(m, sp, opts = {}) {
 	if (sp.proto === "dmrt") return importDmrSystem(m, sp, opts);
 	if (sp.proto === "p25") return importP25System(m, sp, opts);
-	// A TMR brand page: the radio doesn't track its protocol, but its sites' carriers are DMR channels, and those it
-	// can hold. Without the user's say-so (the dialog's checkbox), the page is refused as a trunked system is
+	if (sp.proto === "capplus") return importCpSystem(m, sp, opts);
+	// A TMR brand page (Connect Plus, XPT): the radio doesn't track its protocol, but its sites' carriers are DMR
+	// channels, and those it can hold. Without the user's say-so (the dialog's checkbox), the page is refused
 	if (sp.sites.some((s) => s.freqs.length)) {
 		if (!opts.frequencies) throw new RrError("trunk_dmr");
 		return importSystemFreqs(m, sp, opts);
@@ -1048,6 +1088,68 @@ function importDmrSystem(m, sp, opts) {
 	const controls = x.entries.filter((e) => e.cls === 0 && e.control).length;
 	return {
 		counts: { channels: made.length, zones, contacts: tg.contacts, sites, controls, system: m.w2systems[k].name },
+		notes: [...notes].map(([code, n]) => ({ code, n })),
+	};
+}
+
+// A Capacity Plus page's repeaters: its sites' frequencies in the order the page lists them, two to a repeater (the
+// RX, then the TX); an odd one left over is that repeater's RX alone. A page that gives a system colour code gives it
+// to every repeater (RadioReference's site table has none), else each takes any
+// (docs/spec/dmr-capacity-plus.md, stage-2 contract 1)
+export function cpRepeaters(sp) {
+	const hz = [];
+	for (const s of sp.sites) for (const f of s.freqs) if (!hz.includes(f.hz)) hz.push(f.hz);
+	const out = [];
+	for (let i = 0; i < hz.length; i += 2) out.push({ rxHz: hz[i], txHz: hz[i + 1] ?? 0, cc: sp.colorCode ?? null });
+	return out;
+}
+
+// A Capacity Plus (or Linked Capacity Plus) system page: the radio follows a site with no control channel, so the page
+// makes one system holding the repeater pool its sites give and the 8-bit group addresses of its talkgroups, each a
+// receive-only channel of the system. The pool is the radio's (CP_REPS): more repeaters than that are left out, counted
+// (mode_cp.js, docs/spec/dmr-capacity-plus.md)
+function importCpSystem(m, sp, opts) {
+	const name = systemName(sp.name || "RR Cap+", "RR Cap+");
+	const o = { skipDeprecated: true, skipEncrypted: true, zones: true, zoneName: name, mergeZones: true, ...opts };
+	const notes = new Map();
+	const note = (code, n = 1) => notes.set(code, (notes.get(code) ?? 0) + n);
+	m.w2systems ??= [];
+	m.systems ??= [];
+	const all = cpRepeaters(sp);
+	if (!all.length) throw new RrError("empty", { notes: [] });
+	const same = (s) => s.proto === "capplus" && s.trunk && m.systems.includes(s.trunk) && s.name === name;
+	let k = m.w2systems.findIndex(same);
+	if (k < 0) {
+		if (m.w2systems.length >= SYSTEMS_MAX || m.systems.length >= MODE_LIMITS.systems) throw new RrError("too_many_systems");
+		const x = newSystem(m, TRUNK.capplus.type, name);
+		x.tx = false;	// listen only: a follower never transmits
+		m.systems.push(x);
+		numberAll(m);
+		m.w2systems.push({ name, proto: "capplus", squelch: null, tot: null, bw: null, rxList: null, trunk: x });
+		k = m.w2systems.length - 1;
+	} else note("updated");
+	const x = m.w2systems[k].trunk;
+	const reps = all.slice(0, CP_REPS);
+	if (all.length > reps.length) note("cp_reps_left", all.length - reps.length);
+	// the pool, and whatever else the system already carried (the options): the import replaces the repeaters only
+	x.fields = { ...newCpSystem(), ...(x.fields ?? {}), repeaters: reps };
+
+	let tg = { channels: 0, zones: 0, contacts: 0, made: [], fresh: [] };
+	if (sp.talkgroups) {
+		try {
+			// its addresses are 8-bit: a talkgroup above 255 can't be followed, and is counted, not clamped
+			tg = importTalkgroups(m, sp.talkgroups, { ...o, trunk: k, deferZones: true, contactMode: "dmr", maxId: 255 }, note);
+		} catch (e) {
+			if (!(e instanceof RrError)) throw e;	// none left to add: the system alone
+		}
+	}
+	if (!tg.made.length) note("cp_no_tgs");
+	const zones = tg.made.length ? makeZones(m, tg.made, o, note) : 0;
+	syncModes(m);
+	numberAll(m);
+	note("cp_follow");
+	return {
+		counts: { channels: tg.channels, zones, contacts: tg.contacts, sites: sp.sites.length, controls: 0, repeaters: reps.length, system: m.w2systems[k].name },
 		notes: [...notes].map(([code, n]) => ({ code, n })),
 	};
 }

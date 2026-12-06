@@ -10,6 +10,15 @@ export const PAGER_QCII = 2;		// a Quik-Call II cap code: the plan picks both to
 export const PAGER_KINDS = [PAGER_TWO_TONE, PAGER_QCII];
 export const PAGERS_MAX = 64;
 export const PAGER_NAME_MAX = 16;
+// A channel answers up to this many page codes (pager.h PAGER_CODES_MAX): one is its own byte in key 0x8045, and two
+// or more are a page group (paging.md 3.1), a record of up to ten pager indexes at key 0x8060 + g
+export const PAGER_CODES_PER_CHANNEL = 10;
+export const PAGER_GROUPS_MAX = 64;
+export const PAGER_GROUP_LEN = 11;
+
+// The page codes a channel carries, as the model holds them: the list when it has several, the single pager otherwise
+// (a codeplug read by an older editor has only the single one, which is what its key 0x8045 byte means)
+export const pagerCodes = (c) => [...new Set((c?.pagers ?? (c?.pager != null ? [c.pager] : [])).filter((i) => Number.isInteger(i)))];
 export const PAGER_CAP_MIN = 100, PAGER_CAP_MAX = 899;
 export const PAGER_HZ10_MIN = 2000, PAGER_HZ10_MAX = 30000;	// 200.0 to 3000.0 Hz
 export const PAGER_LEN_MAX = 600;				// 60 s, in 100 ms units: each tone has its own length (pager.h PAGER_LEN_MAX_MS)

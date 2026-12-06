@@ -13,6 +13,7 @@ import { kindRow, kindName, offeredKinds } from "../codeplug/modes.js";
 import { setKind } from "../codeplug/channelmodes.js";
 import { ALLOWED } from "../codeplug/kpg.js";
 import { specField } from "./modefields.js";
+import { pagerCodes, PAGER_CODES_PER_CHANNEL } from "../codeplug/pagers.js";
 import { combo, comboText } from "./combo.js";
 
 // --- Parsers shared by the columns and the forms ---
@@ -388,6 +389,46 @@ export function systemOptions(m, t, type, current, optional = false) {
 }
 
 // features: the connected radio's (null: none), which says the kinds a channel may be made
+// W2WFP paging (paging.md 3.1): a channel's page codes, None, one name, or "n page codes", picked from the Paging
+// tab's list in the members dialog every other list of records uses. The codes are held on the record copy the dialog
+// is editing, so undo keeps its copies apart
+function pagerField(m, t) {
+	const picked = new WeakMap();	// the record copy, and the codes picked for it
+	const name = (i) => (m.pagers ?? [])[i]?.name || t("editor.paging.pager_n", { n: i + 1 });
+	return {
+		type: "custom", key: "pagers",
+		render: (r) => {
+			const codes = pagerCodes(r).slice(0, PAGER_CODES_PER_CHANNEL);
+			picked.set(r, codes);
+			const btn = h("button", { type: "button", class: "btn" });
+			const show = () => {
+				btn.textContent = !codes.length ? t("editor.paging.none")
+					: codes.length === 1 ? name(codes[0]) : t("editor.paging.codes_n", { n: codes.length });
+			};
+			btn.addEventListener("click", () => membersDialog(t("editor.paging.codes_title"), codes,
+				(m.pagers ?? []).map((_, i) => i), PAGER_CODES_PER_CHANNEL, t, name, (list) => {
+					codes.splice(0, codes.length, ...list);
+					show();
+				}, { numeric: true }));
+			show();
+			return h("div", { class: "form-row" }, h("label", {}, t("editor.col.pager")), btn,
+				h("span", { class: "small muted" }, t("editor.paging.codes_help")));
+		},
+		parse: (r) => {
+			const codes = (picked.get(r) ?? []).slice(0, PAGER_CODES_PER_CHANNEL);
+			if (codes.length) {
+				r.pagers = codes;
+				if (codes.length === 1) r.pager = codes[0];
+				else delete r.pager;
+			} else {
+				delete r.pagers;
+				delete r.pager;
+			}
+			return [];
+		},
+	};
+}
+
 export function channelForm(m, t, { features = null } = {}) {
 	let formAll = false;	// Show all picked in the TX Contact list
 	const sel = (key, label, options, extra = {}) => ({ key, label: t(label), type: "select", options, ...extra });
@@ -463,13 +504,9 @@ export function channelForm(m, t, { features = null } = {}) {
 		fm(sel("mdc", "editor.col.mdc", () => mdcOptions(t), { disabled: noTx })),
 		// W2WFP (mdc1200.md 2): one ID for the whole radio, set on the Radio tab
 		fm({ type: "note", key: "mdcNote", text: (value, w) => (!w?.mdc ? "" : t("editor.mdc.radio_id")) }),
-		// W2WFP paging (paging.md 3): the pager this channel answers, from the Paging tab's list. An FM channel decodes
-		// the two tones from its received audio (paging.md 2.2)
-		fm(sel("pager", "editor.col.pager", () => [["", t("editor.paging.none")],
-			...(m.pagers ?? []).map((p, i) => [i, p.name || t("editor.paging.pager_n", { n: i + 1 })])], {
-			get: (r) => (r.pager == null ? "" : r.pager),
-			set: (r, v) => { if (v === "") delete r.pager; else r.pager = Number(v); },
-		})),
+		// W2WFP paging (paging.md 3): the page codes this channel answers, from the Paging tab's list. An FM channel
+		// decodes their tones from its received audio (paging.md 2.2), and up to ten of them are a page group (3.1)
+		fm(pagerField(m, t)),
 		dmr({ group: t("editor.form.digital") }),
 		dmr(sel("colorCode", "editor.col.cc", () => [...Array(16).keys()].map((n) => [n, String(n)]))),
 		dmr(sel("timeslot", "editor.col.ts", (r) => tsOptions(r, t), { get: tsGet, set: tsSet })),
@@ -583,8 +620,8 @@ export function formDialog(title, fields, record, t, onSave, opts = {}) {
 			body.append(row);
 			continue;
 		} else if (f.type === "custom") {
-			// a part the caller draws (a table of rows): f.render() gives its element, f.parse(work) its errors on save
-			const row = f.render();
+			// a part the caller draws (a table of rows): f.render(work) gives its element, f.parse(work) its errors on save
+			const row = f.render(work);
 			rows.push({ f, input: null, row });
 			body.append(row);
 		} else if (f.type === "note") {
@@ -714,7 +751,8 @@ export function formDialog(title, fields, record, t, onSave, opts = {}) {
 
 // --- Members of a zone or an RX group list ---
 
-export function membersDialog(title, members, pool, max, t, label, onSave) {
+// opts.numeric: the members are plain numbers the label names (a pager's index), not records a number stands in for
+export function membersDialog(title, members, pool, max, t, label, onSave, opts = {}) {
 	let list = members.slice();
 	const filter = h("input", { type: "search", placeholder: t("editor.filter"), "aria-label": t("editor.filter") });
 	const avail = h("select", { multiple: true, size: 14, class: "members-list", "aria-label": t("editor.members.available") });
@@ -725,7 +763,7 @@ export function membersDialog(title, members, pool, max, t, label, onSave) {
 		const inList = new Set(list);
 		avail.replaceChildren(...pool.filter((x) => !inList.has(x) && label(x).toLowerCase().includes(f))
 			.map((x) => Object.assign(h("option", {}, label(x)), { _v: x })));
-		chosen.replaceChildren(...list.map((x) => Object.assign(h("option", {}, typeof x === "number" ? t("editor.missing", { n: x }) : label(x)), { _v: x })));
+		chosen.replaceChildren(...list.map((x) => Object.assign(h("option", {}, typeof x === "number" && !opts.numeric ? t("editor.missing", { n: x }) : label(x)), { _v: x })));
 		count.textContent = t("editor.members.count", { n: list.length, max });
 	};
 	const picked = (sel) => [...sel.selectedOptions].map((o) => o._v);

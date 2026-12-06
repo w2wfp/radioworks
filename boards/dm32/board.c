@@ -31,7 +31,8 @@ static const band_t bands[] = {
 	{ 108000000, 137000000, false },	// the air band, AM receive only (docs/spec/airband-and-broadcast.md 3)
 #endif
 #if CONFIG_BCAST_FM
-	{ 65000000, 108000000, false },		// the broadcast band, on the RDA5807M (airband-and-broadcast.md 4)
+	// Receive only, on the channel receiver: the second receiver is not used on this board (see board.bcast below)
+	{ 65000000, 108000000, false },		// the broadcast band (airband-and-broadcast.md 4)
 #endif
 #if CONFIG_RX_EXT
 	// Receive only past the rated bands, while the user turns it on: the FD6818 band table (hardware-dm32.md 8.3). Keep these last
@@ -148,7 +149,12 @@ const board_t board = {
 	.chip_reg = dm32_chip_reg,
 	.hw_line = hw_line,
 #if CONFIG_BCAST_FM
-	.bcast = &rda5807m_hal,
+	// No broadcast receiver on this board: board.bcast stays NULL, so the band in 65-108 MHz plays on the channel
+	// receiver as 4.3 says a missing receiver does. The second receiver's I2C is on PTA25 / PTA26, pins no firmware has
+	// driven (hardware-dm32.md 8.7), and bringing it up (bring-up B4) locked a radio hard: tuning into 88-108 MHz froze
+	// it, and a radio that had saved such a frequency then restarted into it, over and over. Nothing here answers for the
+	// chip's audio either (dm32_bcast_audio only un-mutes the amplifier). Put it back only with a radio on the bench:
+	// `.bcast = &rda5807m_hal`, with hrc_bcast_init(&bcast_cfg) in board_init as it was before
 #endif
 };
 
@@ -269,13 +275,7 @@ static const hrc_gps_cfg_t gps_cfg = {
 #endif
 
 #if CONFIG_BCAST_FM
-// The RDA5807M on PTA25 / PTA26 (hardware-dm32.md 8.7): no enable line is known; its audio is assumed to reach the
-// amplifier as on the other FD6818 radio (bring-up B4)
-static const hrc_bcast_cfg_t bcast_cfg = {
-	.sda_pin = PIN_BCAST_SDA, .scl_pin = PIN_BCAST_SCL,
-	.enable_pin = HRC_BCAST_NO_PIN,
-	.audio_path = dm32_bcast_audio,
-};
+// Withdrawn: see the note on board.bcast above. The pins are left untouched, so nothing drives PTA25 / PTA26
 #endif
 
 void board_init(void)
@@ -288,7 +288,5 @@ void board_init(void)
 #if CONFIG_GPS
 	hrc_gps_init(&gps_cfg);
 #endif
-#if CONFIG_BCAST_FM
-	hrc_bcast_init(&bcast_cfg);
-#endif
+	// CONFIG_BCAST_FM: the broadcast receiver is not brought up on this board (board.bcast above)
 }

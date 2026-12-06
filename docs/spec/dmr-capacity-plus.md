@@ -104,21 +104,86 @@ States are `CP_STATE_HUNT`, `CP_STATE_REST` and `CP_STATE_CALL`, as the Tier III
 the site status, `CP_OPT_ANY_CC` ignores the programmed colour codes. A burst or CSBK on
 another colour code is ignored, as on a conventional DMR channel.
 
-## 6. What is not here yet
+## 6. The system record in the codeplug
 
-* **The codeplug and the radio core.** The engine is written and tested, but no system
-  record stores a Capacity Plus pool yet (`dmr-trunking-codeplug.md` covers Tier III), and
-  `radio_sm.c` does not start it. That is the next stage: a `cap` system type with its
-  repeater table, 8-bit talkgroups, and the same tune/slot handover the Tier III engine
-  gets.
+A Capacity Plus or Linked Capacity Plus site is a system record of the generic layer, as a
+Tier III one is (`dmr-trunking-codeplug.md`): key `CODEPLUG_KEY_SYSTEM + n - 1`, the same
+header, and system type 5 (`CODEPLUG_SYSTYPE_DMR_CP`; Tier III stays 1, P25 keeps its
+values). A build with `CONFIG_DMR_TRUNK` reads it through `core/dmr/trunk/cp_plug.c`
+(`cp_plug_load()`), and host test `tests/host/cpPlugTest.c` covers it.
+
+The header's transmit flag means what it means for Tier III: set, the radio would be a
+subscriber of the site; clear, it follows the site and never transmits. Nothing in this
+build transmits on a Capacity Plus site either way (8); the flag is kept so a record
+written for a radio that can transmit is not silently changed.
+
+The type's block, straight after the header:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 1 | Block version, 1. Any other value: the system is not usable |
+| 1 | 1 | Options: 0x01 follow every talkgroup, 0x02 follow private calls to the radio's ID, 0x04 late entry from a site status, 0x08 ignore the programmed colour codes. Other bits are reserved (written 0, kept) |
+| 2 | 1 | Repeaters in the pool, 0-8 (`CP_REP_MAX`) |
+| 3 | 1 | Talkgroups to follow, 0-16 (`CP_TG_MAX`) |
+| 4 | 9 each | A repeater: MS receive Hz (4), MS transmit Hz (4), colour code (1, 0xFF = any) |
+| after the repeaters | 2 each | A talkgroup: its 8-bit group address (1), flags (1): bit 0 follow it when no channel asks for it, the rest reserved |
+
+Repeater k in the record is the engine's `cp_rep_t[k - 1]`. A pool whose receive frequency
+is 0 is not a repeater and ends the pool at that entry. The transmit frequency is the
+repeater's other half of the pair; a record that does not know it writes 0, because a
+receive-only follower never tunes to it. The colour code is per repeater, as a Tier III
+control channel's is per channel; 0xFF, the default a RadioReference page gives, accepts
+every colour code on that repeater.
+
+The record holds no site or neighbour list: the radio learns the neighbours from the
+neighbour report (CSBKO `0x3B`) it hears, and its coverage is the pool it was given.
+
+**Talkgroups are 8 bits wide on this air interface.** The grant names the group address in
+one octet (`CP_FLCO_GROUP_GRANT`, `lc[3]`), so a codeplug talkgroup whose address is above
+255 cannot be followed at all: it is not truncated to its low octet, because truncating it
+would follow a different group. The Codeplug Editor reports it as a problem instead. The
+radio's own ID and a private call's 24-bit target are not affected.
+
+## 7. The radio core
+
+`radio_sm.c` runs the engine the way it runs the Tier III one, from the channel that is
+selected:
+
+| Event | What the core does |
+|---|---|
+| A channel of a Capacity Plus system is selected | `cp_plug_load()` reads the record, `cp_ms_start()` gets the pool, the record's talkgroups and options, the channel's group address and the radio's DMR ID |
+| A short LC arrives | `cp_ms_slc()` with its opcode |
+| A CSBK arrives | `cp_ms_csbk()` with the slot and colour code the burst carried |
+| A Voice LC Header arrives on the rest channel | `cp_ms_grant()` with its FLCO and Full LC |
+| A burst of the followed call arrives | `cp_ms_burst()`; the audio of a slot the engine follows plays as a conventional call's does |
+| The receiver loses the signal | `cp_ms_lost()` |
+| Every pass of the DMR work (10-30 ms) | `cp_ms_poll()`; `CP_ACT_TUNE` retunes the receiver to that repeater's receive frequency and listens to that timeslot, which is how the radio moves with the rest channel and into a call |
+| Another channel or zone is selected, or the channel stops | `cp_ms_stop()` |
+
+The channel's group address is the talkgroup the radio answers; the record's talkgroups are
+the rest it follows, which is the RX group list of a Tier III channel by another name. The
+monitor option follows every talkgroup on the site, as digital monitor does on a
+conventional channel.
+
+The colour-code filter is the engine's: a burst or CSBK on a colour code the repeater's
+entry does not name is ignored, as on a conventional DMR channel. A Capacity Plus channel
+is receive only: the radio does not register or affiliate, so the site does not know it is
+there (8).
+
+## 8. What is not here yet
+
 * **Transmitting.** This is a follower, as the Tier III engine is for a radio without
-  `CONFIG_DMR_TRUNK_TX`: no registration, no call requests, no access rules.
+  `CONFIG_DMR_TRUNK_TX`: no registration, no call requests, no access rules. A Capacity
+  Plus site is never transmitted on, whatever the system record's transmit flag says.
 * **Data revert windows** (CSBKO `0x29`, `0x2A`): parsed in the reference notes, not acted
   on. A data call's window is ignored.
 * **Linked Capacity Plus roaming.** The neighbour report (CSBKO `0x3B`) is decoded and
   kept (`nb`, `nb_site`), but the engine does not move to a neighbour site.
+* **Hytera XPT** is a different one again: the same CSBKO range is not enough to follow it,
+  and nothing here reads it.
 * **Connect Plus** is a different protocol (its own control channel and CSBKO values, FID
-  `0x06`); nothing here follows it.
+  `0x06`); nothing here follows it. The Codeplug Editor refuses a Connect Plus page for
+  that reason rather than importing the site as a Capacity Plus one.
 
 ## Sources
 

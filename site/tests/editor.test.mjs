@@ -264,6 +264,14 @@ test("Radio tab ARS server and IP gateway: empty is an absent key, 0 is off", ()
 	for (const s of ["16776416", "-1", "1.5", "abc"]) assert.deepEqual(typed(s), { error: "editor.err.range 0-16776415" }, s);
 });
 
+test("the Pager row picks the channel's page codes, up to ten (paging.md 3.1)", () => {
+	const f = field("pagers");
+	assert.equal(f.type, "custom");	// a button that opens the members dialog, not a one-of-a-list select
+	assert.equal(field("pager"), undefined, "the single pager row is gone: the codes picker is the one row");
+	assert.equal(f.show({ mode: "fm", kind: 0 }), true);	// an FM channel decodes the tones (paging.md 2.2)
+	assert.equal(f.show({ mode: "dmr", kind: 0 }), false);
+});
+
 test("a channel keeps the MDC setting alone: the ID a burst carries is the radio's one", () => {
 	const form = channelForm(empty(), t);
 	const mdc = form.find((f) => f.key === "mdc");

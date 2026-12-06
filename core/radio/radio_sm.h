@@ -470,6 +470,8 @@ typedef struct {
 	bool page_keyed;		// the page keyed the transmitter (not PTT)
 	uint8_t page_n, page_step;	// its tones, and the one sounding
 	beep_seg_t page_seg[PAGER_STEPS_MAX];
+	pager_gen_t page_gen;		// the page as PCM, while it goes out through the board's FM transmit path
+	bool page_pcm;			// the page above is keyed by that path: page_poll waits for it to finish
 	uint32_t page_at_ms;		// when the sounding tone started
 	uint16_t page_gap_ms;		// the silence between its tones (key 0x8048; paging.md 3)
 	uint16_t page_delay_ms;		// the silence before the first (0x8049)
@@ -632,6 +634,15 @@ typedef struct {
 	uint32_t t3_tune_ms;
 	uint8_t t3_send_burst[1 + T3_UDT_BLOCKS_MAX][T3_CSBK_BYTES];
 	uint32_t t3_now;		// the clock at the last t3_tick (for the data service's start, which has none)
+	// A start after a crash that repeated (crash-log.md): this release's two engines stay off, a channel's page bank
+	// and a Capacity Plus system, so a fault in either cannot keep the radio from starting. The screen still names the
+	// crash, and the next start after it is looked at is a normal one
+	bool safe_start;
+	// A Capacity Plus system (docs/spec/dmr-capacity-plus.md): the follower engine on this channel, never beside t3_on
+	bool cp_on;
+	uint8_t cp_sys;		// the system record it runs
+	uint8_t cp_slot;		// the timeslot of the last burst (0 = either)
+	uint32_t cp_slc_n;	// the stack's short LC count handed to the engine
 #endif
 #if CONFIG_DMR_ROAMING
 	roam_t roam;
@@ -693,10 +704,22 @@ typedef struct {
 extern radio_t3_view_t radio_t3v;
 void radio_sm_t3_brief(radio_sm_t *sm);
 #endif
+#define RADIO_SAFE_AFTER_CRASHES	3u	// crashes in a row of this build that nobody looked at, before a safe start
+// Whether this start is a safe one, decided before radio_sm_init: it starts on the build's own VFO and never restores
+// the saved channel or VFO, so a frequency that crashes the radio cannot crash the start that is meant to escape it
+void radio_sm_boot_safe(bool safe);
 void radio_sm_init(radio_sm_t *sm, uint32_t now_ms);
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);
 // Every RADIO_POLL_MS: status, squelch, audio, LEDs, TX time-out
 void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms);
+
+// W2WFP: what the last page went out on, for the Diagnostics screen (paging.md 7): pcm 1 when the board's FM transmit
+// path played it (the level another radio decodes), 0 when the quiet tone generator did; segs its silence/tone steps
+void radio_sm_page_stats(uint8_t *pcm, uint8_t *segs, uint32_t *count);
+void radio_sm_page_tones(uint16_t *a_hz, uint16_t *b_hz);
+// W2WFP: the channel the pager was last loaded for and the pager index its settings gave it (0: the channel has none)
+void radio_sm_pager_loaded(uint16_t *ch, uint8_t *idx);
+
 
 // Every RADIO_TICK_MS: the DMR call stack (poll, PTT keying, TX done, the DMR view). Nothing without CONFIG_DMR
 void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms);

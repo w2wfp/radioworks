@@ -7,7 +7,7 @@
 import { openRrImport } from "./rrpart.js";
 import { computerZone, DST_US, DST_EU, DST_MASK } from "../codeplug/clock.js";
 import { aliasOk, NXDN_ALIAS_MAX } from "../codeplug/nxdnalias.js";
-import { h, t, ROOT, HOME, button, notice, download, progressBar, num as fmtNum, date as fmtDate } from "../flasher/dom.js";
+import { h, svg, t, ROOT, HOME, button, notice, download, progressBar, num as fmtNum, date as fmtDate } from "../flasher/dom.js";
 import { equal } from "../flasher/bytes.js";
 import { SerialStream, serialSupported, serialApi, RFOUNDRY_USB, CABLES, browserErrorKey, noDeviceChosen, knownRadioPort } from "../flasher/link.js";
 import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js";
@@ -63,9 +63,13 @@ const S = {
 };
 
 const root = document.getElementById("editor");
-const toolbar = h("div", { class: "ed-toolbar" });
-const status = h("div", { class: "ed-status small muted", "aria-live": "polite" });
-const tabs = h("nav", { class: "ed-tabs", role: "tablist", "aria-label": t("editor.tabs") });
+const appbar = h("div", { class: "ed-appbar" });
+const toolbar = h("div", { class: "ed-iconbar" });
+const status = h("div", { class: "ed-status" });
+const side = h("aside", { class: "ed-side" });
+const crumb = h("nav", { class: "ed-crumb", "aria-label": t("editor.nav.path") });
+const pageHead = h("header", { class: "ed-page" });
+const dock = h("div", { class: "ed-dock" });
 const view = h("div", { class: "ed-view" });
 const messages = h("div", { class: "ed-messages", "aria-live": "polite" });
 
@@ -147,23 +151,86 @@ function refresh() {
 		rxLists: S.model.rxLists.length, dtmfContacts: S.model.dtmfContacts.length, aprs: S.model.aprs.length,
 		systems: S.model.systems?.length || 0, iddb: S.model.iddb?.count || 0, problems: p.length,
 	};
-	// the Systems tab only where a mode that has systems is offered, or the codeplug has systems. W2WFP: Zones and
-	// Systems, the raw views of what Zone and Mode/Channel edit, only with "Show advanced tabs" (w2wfp.md 21)
+	renderNav(counts, errors);
+	renderPage();
+	renderDock(p, errors);
+	const conn = S.conn ? t("editor.status.connected", { radio: S.conn.radio.name }) : "";
+	status.textContent = [S.fileName, S.dirty ? t("editor.status.unsaved") : t("editor.status.saved"), conn].filter(Boolean).join(" · ");
+	renderView(p);
+}
+
+// The left side's categories: the same tabs as before, grouped the way a radio's programming software lists them
+const NAV = [
+	["editor.nav.configuration", ["radio", "w2pager", "w2scan"]],
+	["editor.nav.programming", ["w2pers", "w2zone", "talkgroups", "w2contacts"]],
+	["editor.nav.advanced", ["zones", "systems", "contacts", "rxLists", "dtmfContacts", "aprs"], true],
+];
+// The table a tab's count comes from (W2WFP: the KPG-style screens edit the channels, zones and contacts)
+const TAB_COUNT = { w2pers: "channels", w2zone: "zones", w2scan: null, w2pager: null, talkgroups: "talkgroups", w2contacts: "w2contacts" };
+
+function renderNav(counts, errors) {
 	const advanced = advancedPref();
-	tabs.replaceChildren(...TABS.filter((k) => (k !== "systems" || systemsShown(S.model, features())) &&
-		(advanced || !ADVANCED_TABS.includes(k) || S.tab === k)).map((k) => {
-		const b = h("button", { type: "button", role: "tab", "aria-selected": String(S.tab === k), class: k === "problems" && errors ? "has-errors" : "",
-			onclick: () => show(k) }, t(`editor.tab.${k}`), k in counts && k !== "radio" ? h("span", { class: "ed-count" }, String(counts[k])) : null);
-		return b;
-	}), h("label", { class: "ed-adv small muted", title: t("editor.w2.advanced_tabs_help") },
+	const item = (k) => {
+		const n = TAB_COUNT[k] ? counts[TAB_COUNT[k]] : counts[k];
+		return h("button", { type: "button", role: "tab", "aria-selected": String(S.tab === k), class: k === "problems" && errors ? "has-errors" : "",
+			onclick: () => show(k) }, h("span", {}, t(`editor.tab.${k}`)), n != null ? h("span", { class: "ed-count" }, String(n)) : null);
+	};
+	const groups = NAV.filter(([, , adv]) => advanced || !adv).map(([title, keys]) =>
+		h("section", { class: "ed-nav-group" }, h("h3", {}, t(title)), h("div", { class: "ed-nav-items" }, ...keys.map(item))));
+	const adv = h("label", { class: "ed-nav-adv small muted", title: t("editor.w2.advanced_tabs_help") },
 		h("input", { type: "checkbox", checked: advanced, onchange: (e) => {
 			advancedPref(e.target.checked);
 			if (!e.target.checked && ADVANCED_TABS.includes(S.tab)) S.tab = "w2zone";
 			refresh();
-		} }), " ", t("editor.w2.advanced_tabs")));
-	const conn = S.conn ? t("editor.status.connected", { radio: S.conn.radio.name }) : "";
-	status.textContent = [S.fileName, S.dirty ? t("editor.status.unsaved") : t("editor.status.saved"), conn].filter(Boolean).join(" · ");
-	renderView(p);
+		} }), " ", t("editor.w2.advanced_tabs"));
+	side.replaceChildren(h("h2", {}, t("editor.nav.title")), ...groups,
+		h("section", { class: "ed-nav-group ed-nav-foot" }, h("div", { class: "ed-nav-items" }, item("problems"))), adv);
+}
+
+// Where the user is, and what the page is: the strip over the work area
+const NAV_GROUP_OF = Object.fromEntries(NAV.flatMap(([title, keys]) => keys.map((k) => [k, title])));
+function renderPage() {
+	const group = NAV_GROUP_OF[S.tab] ? t(NAV_GROUP_OF[S.tab]) : t("editor.nav.advanced");
+	crumb.replaceChildren(h("span", {}, t("editor.nav.codeplug")), h("span", { class: "ed-crumb-sep" }, "\u203a"),
+		h("span", {}, group), h("span", { class: "ed-crumb-sep" }, "\u203a"),
+		h("span", { class: "ed-crumb-here", "aria-current": "page" }, t(`editor.tab.${S.tab}`)));
+	const sub = t(`editor.page.${S.tab}`);
+	pageHead.replaceChildren(h("div", { class: "ed-page-text" }, h("h1", {}, t(`editor.tab.${S.tab}`)),
+			(h("p", { class: "small muted" }, sub === `editor.page.${S.tab}` ? t("editor.page.lead") : sub))),
+		h("span", { class: "ed-chip" }, t("editor.page.radio")));
+}
+
+// The two panes along the bottom: what the codeplug's checks say, and what the field under the cursor is
+function renderDock(p, errors) {
+	const warnings = p.length - errors;
+	const line = (n, key) => h("a", { href: "#problems", onclick: (e) => { e.preventDefault(); show("problems"); } }, t(key, { n }));
+	const box = dock.querySelector(".ed-fieldinfo-text");
+	dock.replaceChildren(
+		h("section", { class: "ed-dock-pane ed-dock-validation" }, h("h2", {}, t("editor.dock.validation")),
+			h("p", { class: errors ? "ed-err" : "" }, line(errors, "editor.dock.errors"), " \u00b7 ", line(warnings, "editor.dock.warnings"))),
+		h("section", { class: "ed-dock-pane" }, h("h2", {}, t("editor.dock.field")),
+			h("p", { class: "ed-fieldinfo-text small" }, box?.textContent || t("editor.dock.field_none"))),
+	);
+}
+
+// The field under the cursor: its label, so the bottom pane can say what it is
+function fieldInfoFor(el) {
+	const field = el.closest?.("[data-field], .form-row, .ed-field");
+	const label = el.getAttribute?.("aria-label") || field?.querySelector?.("label, .form-label")?.textContent
+		|| el.closest?.("label")?.textContent || "";
+	const name = String(label).replace(/\s+/g, " ").trim();
+	return name ? name : "";
+}
+function watchFields() {
+	const set = (text) => {
+		const box = dock.querySelector(".ed-fieldinfo-text");
+		if (box) box.textContent = text || t("editor.dock.field_none");
+	};
+	view.addEventListener("focusin", (e) => set(fieldInfoFor(e.target)));
+	view.addEventListener("mouseover", (e) => {
+		const el = e.target.closest?.("button, input, select, textarea, [data-field]");
+		if (el && view.contains(el)) set(fieldInfoFor(el));
+	});
 }
 
 function show(tab) {
@@ -177,8 +244,44 @@ function show(tab) {
 	refresh();
 }
 
+// --- The frame: menu bar, icon bar, the two bottom panes ---
+
+// The pen strokes of the toolbar's icons (24x24, drawn with the ink colour), so the program looks like a program
+const ICON = {
+	open: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H6l-3 8V7Zm3 5h16l-3 7H3l3-7Z",
+	save: "M5 4h11l3 3v13H5V4Zm3 0v5h7V4M8 13h8v7H8v-7Z",
+	read: "M12 4v10m0 0 4-4m-4 4-4-4M4 17v2h16v-2",
+	write: "M12 20V10m0 0 4 4m-4-4-4 4M4 7V5h16v2",
+	connect: "M12 20V6M9.5 6 12 3.2 14.5 6M12 14l-3.6-2.6V9M12 14l3.6-2.6V9M7.4 7.2h2v1.9h-2zM14.6 7.2h2v1.9h-2z",
+	undo: "M9 7 4 12l5 5M4 12h9a6 6 0 0 1 6 6",
+	redo: "m15 7 5 5-5 5m5-5h-9a6 6 0 0 0-6 6",
+};
+const icon = (name) => svg("svg", { class: "ed-ico", viewBox: "0 0 24 24", width: "22", height: "22", "aria-hidden": "true",
+	fill: "none", stroke: "currentColor", "stroke-width": "1.7", "stroke-linecap": "round", "stroke-linejoin": "round" },
+	svg("path", { d: ICON[name] }));
+// A toolbar button: the icon over its name, as a radio program's toolbar has them. `label` is the short name on the
+// button; `key` its full one, in the tooltip and for a screen reader
+const tool = (key, name, onclick, { label = key, disabled = false, primary = false } = {}) =>
+	h("button", { type: "button", class: `ed-tool${primary ? " ed-tool-main" : ""}`, onclick, disabled, title: t(key), "aria-label": t(key) },
+		icon(name), h("span", {}, t(label)));
+const closeMenus = () => appbar.querySelectorAll("details[open]").forEach((d) => d.open = false);
+const menu = (key, ...items) => {
+	const d = h("details", { class: "ed-menu ed-topmenu" }, h("summary", {}, t(key)), h("div", { class: "ed-menu-list" }, ...items));
+	d.addEventListener("click", (e) => {
+		if (e.target.closest(".ed-menu-list button, .ed-menu-list a")) d.open = false;
+	});
+	return d;
+};
+
+// The file chooser one Open uses, shared by the menu and the toolbar
+let fileInput = null;
+function openFilePick() {
+	fileInput?.click();
+}
+
 function renderToolbar(errors) {
-	const save = h("details", { class: "ed-menu" }, h("summary", { class: "btn" }, t("editor.save")),
+	const save = h("details", { class: "ed-menu ed-tool-menu" },
+		h("summary", { class: "ed-tool", title: t("editor.save"), "aria-label": t("editor.save") }, icon("save"), h("span", {}, t("editor.tool.save"))),
 		h("div", { class: "ed-menu-list" },
 			button(t("editor.save.bin"), () => saveFile("bin")),
 			button(t("editor.save.tftp"), () => saveFile("tftp")),
@@ -186,23 +289,58 @@ function renderToolbar(errors) {
 	save.addEventListener("click", (e) => {
 		if (e.target.closest(".ed-menu-list button")) save.open = false;
 	});
-	const input = h("input", { type: "file", accept: ".bin,.zip,.yaml,.yml,.csv,.txt", hidden: true, onchange: async () => {
-		const f = input.files?.[0];
-		input.value = "";
+	if (!fileInput) fileInput = h("input", { type: "file", accept: ".bin,.zip,.yaml,.yml,.csv,.txt", hidden: true, onchange: async () => {
+		const f = fileInput.files?.[0];
+		fileInput.value = "";
 		if (f) await openPicked(f.name, new Uint8Array(await f.arrayBuffer()));
 	} });
 	toolbar.replaceChildren(
-		h("div", { class: "ed-group" },
-			button(t("editor.new"), newCodeplug),
-			button(t("editor.open"), () => input.click()), input,
-			save),
-		h("div", { class: "ed-group" },
-			button(t("editor.read"), readRadio),
-			button(t("editor.write"), writeRadio, { primary: true })),
-		h("div", { class: "ed-group" },
-			button(t("editor.undo"), undo, { disabled: !S.history.canUndo, quiet: true }),
-			button(t("editor.redo"), redo, { disabled: !S.history.canRedo, quiet: true })),
+		tool("editor.open", "open", openFilePick, { label: "editor.tool.open" }),
+		save,
+		h("span", { class: "ed-tool-sep", "aria-hidden": "true" }),
+		tool("editor.read", "read", readRadio, { label: "editor.tool.read" }),
+		tool("editor.write", "write", writeRadio, { primary: true, label: "editor.tool.write" }),
+		h("span", { class: "ed-tool-sep", "aria-hidden": "true" }),
+		tool("editor.connect", "connect", connectOnly, { label: "editor.tool.connect" }),
+		h("span", { class: "ed-tool-sep", "aria-hidden": "true" }),
+		tool("editor.undo", "undo", undo, { disabled: !S.history.canUndo, label: "editor.tool.undo" }),
+		tool("editor.redo", "redo", redo, { disabled: !S.history.canRedo, label: "editor.tool.redo" }),
+		fileInput,
 	);
+	// The menu bar: the same actions, named the way the icons are (and the ones a toolbar has no room for)
+	const docs = h("a", { class: "btn btn-quiet", href: `${HOME}docs/index.html` }, t("editor.menu.docs"));
+	const report = h("a", { class: "btn btn-quiet", href: `${HOME}support/index.html` }, t("editor.menu.support"));
+	appbar.replaceChildren(
+		h("div", { class: "ed-brand" }, h("span", { class: "ed-brand-mark", "aria-hidden": "true" }, "RW"),
+			h("span", { class: "ed-brand-name" }, "RadioWorks"), h("span", { class: "ed-badge" }, "CPS")),
+		h("nav", { class: "ed-menubar", "aria-label": t("editor.menu.bar") },
+			menu("editor.menu.file",
+				button(t("editor.new"), newCodeplug), button(t("editor.open"), openFilePick),
+				button(t("editor.save.bin"), () => saveFile("bin")), button(t("editor.save.tftp"), () => saveFile("tftp")),
+				...extensions.saveItems(api()).map(([label, fn]) => button(label, fn)),
+				button(t("editor.rr.menu"), () => openRrImport(api()), { quiet: true })),
+			menu("editor.menu.device",
+				button(t("editor.connect"), connectOnly), button(t("editor.read"), readRadio),
+				button(t("editor.write"), writeRadio), button(t("editor.tab.problems"), () => show("problems"))),
+			menu("editor.menu.help", docs, report, button(t("editor.tab.problems"), () => show("problems")))),
+		h("span", { class: `ed-conn${S.conn ? " ed-conn-on" : ""}`, title: S.conn ? S.conn.radio.name : t("editor.status.disconnected") },
+			h("span", { class: "ed-conn-dot", "aria-hidden": "true" }),
+			S.conn ? t("editor.status.connected", { radio: S.conn.radio.name }) : t("editor.status.disconnected")),
+	);
+}
+
+// Connect: the port chooser, then the radio's answer, without reading or writing anything
+async function connectOnly() {
+	closeMenus();
+	await exclusive(async () => {
+		try {
+			const c = await connect();
+			if (c) say(t("editor.connect.ok", { radio: c.radio.name }), "ok");
+			refresh();
+		} catch (e) {
+			await fail("connect", e);
+		}
+	});
 }
 
 function renderView(p) {
@@ -1552,7 +1690,16 @@ function reportFiles() {
 
 async function start() {
 	initReporting({ tool: "editor", context: reportContext, attachments: reportFiles });
-	root.replaceChildren(h("div", { class: "ed-head" }, toolbar, status), messages, tabs, view);
+	root.replaceChildren(
+		appbar,
+		toolbar,
+		h("div", { class: "ed-shell" }, side, h("div", { class: "ed-main" }, crumb, pageHead, messages, view)),
+		dock,
+		h("div", { class: "ed-statusbar" }, status,
+			h("span", { class: "ed-status-right" }, h("span", {}, t("editor.page.product")), " \u00b7 ",
+				h("a", { href: `${HOME}docs/index.html` }, t("editor.menu.docs")))),
+	);
+	watchFields();
 	try {
 		const r = await fetch(`${ROOT}data/radios.json`);
 		S.radios = (await r.json()).radios || [];

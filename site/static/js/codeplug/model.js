@@ -8,7 +8,7 @@
 // byte.
 
 import { CodeplugImage } from "./image.js";
-import { PAGERS_MAX, PAGER_QCII, PAGER_ALERT_MAX, PAGER_ALERT_DEFAULT, alertSoundError } from "./pagers.js";
+import { PAGERS_MAX, PAGER_QCII, PAGER_ALERT_MAX, PAGER_ALERT_DEFAULT, PAGER_CODES_PER_CHANNEL, PAGER_GROUPS_MAX, PAGER_GROUP_LEN, pagerCodes, alertSoundError } from "./pagers.js";
 import {
 	LIMITS, CH_SIZE, bankBitmap, channelAddr, decodeChannel, encodeChannel, zoneLayout, decodeZone, encodeZone,
 	ZONE_EXT, ZONE_EXT_CH, ZONE_EXT_SIZE,
@@ -426,7 +426,7 @@ export function validate(m, { bands = null, features = null } = {}) {
 	// W2WFP pagers (paging.md 3): the radio arms a channel's tone decoder only for the pager that channel is given, so a
 	// pager no channel answers is one whose tones are typed and never heard
 	(m.pagers ?? []).forEach((p, i) => {
-		if (!m.channels.some((c) => c.pager === i)) warn("w2pager", null, null, "pager_unused", { n: i + 1, name: p.name ? ` \u201c${p.name}\u201d` : "" });
+		if (!m.channels.some((c) => pagerCodes(c).includes(i))) warn("w2pager", null, null, "pager_unused", { n: i + 1, name: p.name ? ` \u201c${p.name}\u201d` : "" });
 	});
 
 	const names = new Map();
@@ -580,6 +580,10 @@ export function decodeMdc(m, b) {
 export const W2_PAGER = 0x0B00;
 export const W2_PAGER_NAMES = 0x8044;
 export const W2_PAGER_CH = 0x8045;
+// A channel of two or more page codes names a page group (paging.md 3.1): key 0x804B's byte n - 1 is the group + 1, and
+// group g is an eleven byte record at 0x8060 + g (a count, then up to ten pager indexes + 1)
+export const W2_PAGER_CHG = 0x804B;
+export const W2_PAGER_GROUP = 0x8060;
 // The alert sound (docs/spec/paging.md 5): a count of tones (1-3), then each tone's frequency and length, u16 LE each
 export const W2_PAGER_ALERT = 0x8046;
 
@@ -673,10 +677,38 @@ export function decodePagers(m, b) {
 		if (snd[0] >= 1 && snd[0] <= PAGER_ALERT_MAX && !alertSoundError(list)) m.pagerAlert = list;
 	}
 	const assign = getValue(entries, W2_PAGER_CH);
+	const chg = getValue(entries, W2_PAGER_CHG);
+	// The group records, read once: a channel's byte picks one
+	const groups = [];
+	if (chg) {
+		for (let i = 0; i < PAGER_GROUPS_MAX; i++) {
+			const v = getValue(entries, W2_PAGER_GROUP + i);
+			if (!v || !v.length) break;
+			groups.push(v);
+		}
+	}
 	for (const c of m.channels) {
-		const k = assign && c.number ? (assign[c.number - 1] ?? 0) : 0;
-		c.pager = k >= 1 && k <= m.pagers.length ? k - 1 : null;
-		if (c.pager == null) delete c.pager;
+		delete c.pager;
+		delete c.pagers;
+		const codes = [];
+		const g = chg && c.number ? (chg[c.number - 1] ?? 0) : 0;
+		const rec = g >= 1 ? groups[g - 1] : null;
+		if (rec) {
+			const n = Math.min(rec[0] ?? 0, PAGER_CODES_PER_CHANNEL);
+			for (let i = 0; i < n && 1 + i < rec.length; i++) {
+				const k = rec[1 + i] - 1;
+				if (k >= 0 && k < m.pagers.length && !codes.includes(k)) codes.push(k);
+			}
+		}
+		// A group wins over the single byte, which is what the firmware does too
+		if (!codes.length && assign && c.number) {
+			const k = (assign[c.number - 1] ?? 0) - 1;
+			if (k >= 0 && k < m.pagers.length) codes.push(k);
+		}
+		if (codes.length) {
+			c.pagers = codes;
+			if (codes.length === 1) c.pager = codes[0];
+		}
 	}
 }
 
@@ -711,14 +743,47 @@ function encodePagers(m, b) {
 	} else {
 		entries = deleteValue(entries, W2_PAGER_ALERT);
 	}
+	// The codes each channel carries: one is its own byte in 0x8045, two or more name a page group. The groups are
+	// handed out in the order the channels use them, and two channels with the same codes share one record
+	const codesOf = (c) => pagerCodes(c).filter((i) => i >= 0 && i < list.length).slice(0, PAGER_CODES_PER_CHANNEL);
+	const groups = [];
+	const groupOf = (codes) => {
+		const key = codes.join(",");
+		const at = groups.findIndex((x) => x.join(",") === key);
+		if (at >= 0) return at;
+		groups.push(codes);
+		return groups.length - 1;
+	};
 	const assign = new Uint8Array(LIMITS.channels);
-	let hi = 0;
+	const chg = new Uint8Array(LIMITS.channels);
+	let hi = 0, ghi = 0;
 	for (const c of m.channels) {
-		if (!c.number || c.pager == null || !(c.pager >= 0 && c.pager < list.length)) continue;
-		assign[c.number - 1] = c.pager + 1;
-		hi = Math.max(hi, c.number);
+		if (!c.number) continue;
+		const codes = codesOf(c);
+		if (!codes.length) continue;
+		if (codes.length === 1) {
+			assign[c.number - 1] = codes[0] + 1;
+			hi = Math.max(hi, c.number);
+		} else {
+			chg[c.number - 1] = groupOf(codes) + 1;
+			ghi = Math.max(ghi, c.number);
+		}
 	}
 	entries = hi ? setValue(entries, W2_PAGER_CH, assign.slice(0, hi)) : deleteValue(entries, W2_PAGER_CH);
+	entries = ghi ? setValue(entries, W2_PAGER_CHG, trimZeros(chg.slice(0, ghi))) : deleteValue(entries, W2_PAGER_CHG);
+	// The group records, and the keys past the last one used
+	for (let i = 0; i < PAGER_GROUPS_MAX; i++) {
+		if (i < groups.length) {
+			const rec = new Uint8Array(PAGER_GROUP_LEN);
+			rec[0] = groups[i].length;
+			groups[i].forEach((k, j) => (rec[1 + j] = k + 1));
+			entries = setValue(entries, W2_PAGER_GROUP + i, rec);
+			continue;
+		}
+		for (const e of have) {
+			if (e.key >= W2_PAGER_GROUP + i && e.key < W2_PAGER_GROUP + PAGER_GROUPS_MAX) entries = deleteValue(entries, e.key);
+		}
+	}
 	const same = entries.length === have.length &&
 		entries.every((e, i) => e.key === have[i].key && e.value.length === have[i].value.length && e.value.every((x, j) => x === have[i].value[j]));
 	if (!same) putArea(b, entries);

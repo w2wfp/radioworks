@@ -173,6 +173,12 @@ export function standIn(m, c) {
 	if (mod && mod.ownFreqs === false && c.system && typeof c.system === "object") {
 		const ctl = c.system.entries.find((e) => e.cls === 0 && e.control && e.rxHz);
 		if (ctl) Object.assign(out, { rxHz: ctl.rxHz, txHz: ctl.txHz || ctl.rxHz });
+		// a kind whose system has no control channel (Capacity Plus: the rest channel moves) names the frequency a
+		// record can stand on itself (mode_cp.js)
+		else if (mod.standInHz) {
+			const hz = mod.standInHz(c.system);
+			if (hz) Object.assign(out, { rxHz: hz, txHz: hz });
+		}
 	}
 	return out;
 }
@@ -306,6 +312,9 @@ export function modeEntries(m, entries, baseNames = () => new Map(), sizing = fa
 			}
 			continue;
 		}
+		// a type whose block holds what its channels say (Capacity Plus's talk groups: mode_cp.js) fills it in here,
+		// so the record and the channels never disagree
+		typeRow(s.type)?.module.syncFields?.(s, m);
 		set(key, encodeSystem(s, prev));
 		const skey = MODE_KEY.secret + n, sp = getValue(out, skey);
 		const sec = typeRow(s.type)?.module.secret;

@@ -5,8 +5,8 @@
 
 [Guide home](README.md) · Back: [Audio](09-audio.md) · Next: [Troubleshooting](11-troubleshooting.md)
 
-Typing in a whole county by hand takes hours. The CPS can build channels, zones, talkgroups and even a P25 or DMR
-Tier III trunked system from a page you copy off RadioReference.com.
+Typing in a whole county by hand takes hours. The CPS can build channels, zones, talkgroups and even a P25, DMR
+Tier III or Capacity Plus trunked system from a page you copy off RadioReference.com.
 
 Click **EZ Importer…** on the **Mode/Channel**, **Zone**, **Talkgroups** or **Contacts** tab. It takes a RadioReference
 page or CSV, or your own spreadsheet (see [Your own spreadsheet](#your-own-spreadsheet)).
@@ -72,8 +72,22 @@ RadioReference's system page doesn't say the network's ID, the sites' color code
 system is set to **Learn the system from the air**: the radio takes the first site it hears and learns the channel
 numbers from it. That is what a scanner does; it stays listen only.
 
-RadioReference's DMR **Capacity Plus** and **Connect Plus** systems (and Hytera **XPT**) are not Tier III and are
-refused with the type named. The radio follows only the standard's trunking.
+RadioReference's DMR **Connect Plus** systems and Hytera **XPT** are a different control channel again, and are refused
+with the type named.
+
+## A DMR Capacity Plus site
+
+1. Open the system's page on RadioReference (System Type **DMR Capacity Plus** or **Linked Capacity Plus**).
+2. **Ctrl+A**, **Ctrl+C**, then paste it in the **EZ Importer** and click **Import**.
+
+It makes a **Capacity Plus** system, listen only: the site's frequencies become its repeaters, taken in pairs (the first
+frequency a repeater's receive side, the next its transmit side), and one receive-only channel per talkgroup. The radio
+finds the site's rest channel, moves with it and plays the calls of the talkgroups it was given. It never registers,
+affiliates or transmits, so the site does not know it is there.
+
+RadioReference's site table doesn't say the repeaters' color codes, so the system accepts any of them. Capacity Plus
+talkgroups are 8 bits wide: a talkgroup numbered above 255 can't be followed, and the **Problems** tab says so instead
+of keeping the wrong group.
 
 ## Talkgroups only
 

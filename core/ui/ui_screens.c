@@ -4054,7 +4054,7 @@ void ui_draw_pager(const radio_view_t *v, const ui_state_t *s, const char *name,
 	sbuf_t b;
 	const char *word = TR(PAGER_WORD, "PAGE");
 	const font_t *big = gfx_text_width(L->large, word) <= w ? L->large : L->medium;
-	int y = (h - (big->h + 3 * L->medium->h)) / 3;
+	int y = (h - (big->h + L->medium->h)) / 3;
 	if (y < 0) {
 		y = 0;
 	}
@@ -4068,31 +4068,13 @@ void ui_draw_pager(const radio_view_t *v, const ui_state_t *s, const char *name,
 	}
 	gfx_text_fit(L->medium, buf, w, fit, sizeof fit);
 	gfx_text(L->medium, (w - gfx_text_width(L->medium, fit)) / 2, y, fit, fg);
-	y += L->medium->h + 1;
-	// The tones, as the pager's own: the two that opened it
-	sb_init(&b, buf, sizeof buf);
-	if (b_hz != 0) {
-		sb_u32(&b, a_hz != 0 ? a_hz : b_hz, 1);
-		if (a_hz != 0) {
-			sb_chr(&b, '+');
-			sb_u32(&b, b_hz, 1);
-		}
-		sb_str(&b, " Hz");
-	} else {
-		sb_str(&b, TR(PAGER_TONES_NONE, "Tones"));
-	}
-	gfx_text_fit(L->medium, buf, w, fit, sizeof fit);
-	gfx_text(L->medium, (w - gfx_text_width(L->medium, fit)) / 2, y, fit, fg);
-	y += L->medium->h + 1;
-	// What is left of the two minutes, and the way out
-	if (y + L->small->h <= h) {
-		sb_init(&b, buf, sizeof buf);
-		sb_u32(&b, (left_ms + 999u) / 1000u, 1);
-		sb_str(&b, TR(PAGER_SECONDS_LEFT, " s left"));
-		gfx_text(L->small, (w - gfx_text_width(L->small, buf)) / 2, y, buf, fg);
-	}
+	// The tones that opened it and the seconds left are not on the screen: which pair a pager opened on is the
+	// system's business and not the operator's, and a countdown pulls the eye off the words that say what this is
 	ui_draw_hint(s->toast != NULL ? s->toast : TR(PAGER_HINT, "OK or Back ends it"), s->toast != NULL);
 	(void)v;
+	(void)a_hz;
+	(void)b_hz;
+	(void)left_ms;
 }
 
 // The volume step as RADIO_VOLUME_MAX segments in w px, filled up to step: the volume screen and the knob's bar

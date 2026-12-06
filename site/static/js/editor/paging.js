@@ -7,7 +7,7 @@
 // Mode/Channel's Channel Information gives a channel a page, and the radio's own pager page lists them to send from.
 // ctx: { model, t, h, button, change, refresh }
 import { PAGERS_MAX, PAGER_NAME_MAX, PAGER_TWO_TONE, PAGER_QCII, PAGER_CAP_MIN, PAGER_CAP_MAX, PAGER_HZ10_MIN, PAGER_HZ10_MAX, PAGER_LEN_MAX, newPager, hz10Text, lenText, lenUnits,
-	PAGER_TONES_MAX, PAGER_GAP_MAX, PAGER_DELAY_MAX, pagerTones, pagerSingle,
+	PAGER_TONES_MAX, PAGER_GAP_MAX, PAGER_DELAY_MAX, pagerTones, pagerSingle, pagerCodes,
 	PAGER_ALERT_MAX, PAGER_ALERT_HZ_MIN, PAGER_ALERT_HZ_MAX, PAGER_ALERT_MS_MIN, PAGER_ALERT_MS_MAX, PAGER_ALERT_DEFAULT,
 	alertSoundError, alertSoundMs } from "../codeplug/pagers.js";
 
@@ -37,16 +37,24 @@ export function pagingTab(ctx) {
 		const made = copy ? { ...p, name: `${p.name} 2`.slice(0, PAGER_NAME_MAX) } : newPager({ name: freeName(list, t) });
 		const at = copy ? sel.pager + 1 : list.length;
 		list.splice(at, 0, made);
-		for (const c of m.channels) if (c.pager != null && c.pager >= at) c.pager++;
+		for (const c of m.channels) {
+			if (c.pager != null && c.pager >= at) c.pager++;
+			if (c.pagers) c.pagers = c.pagers.map((i) => (i >= at ? i + 1 : i));
+		}
 		sel.pager = at;
 	});
 	const del = () => p && edit(() => {
 		const at = sel.pager;
 		list.splice(at, 1);
 		for (const c of m.channels) {
-			if (c.pager == null) continue;
-			if (c.pager === at) delete c.pager;
-			else if (c.pager > at) c.pager--;
+			if (c.pager != null) {
+				if (c.pager === at) delete c.pager;
+				else if (c.pager > at) c.pager--;
+			}
+			if (c.pagers) {
+				c.pagers = c.pagers.filter((i) => i !== at).map((i) => (i > at ? i - 1 : i));
+				if (!c.pagers.length) delete c.pagers;
+			}
 		}
 		sel.pager = Math.max(0, at - 1);
 	});
@@ -273,7 +281,7 @@ export function pagingTab(ctx) {
 			{ min: PAGER_ALERT_HZ_MIN, max: PAGER_ALERT_HZ_MAX, msmin: PAGER_ALERT_MS_MIN, msmax: PAGER_ALERT_MS_MAX, n: PAGER_ALERT_MAX })) : null),
 		alertNote);
 
-	const users = m.channels.filter((c) => c.pager === sel.pager);
+	const users = m.channels.filter((c) => pagerCodes(c).includes(sel.pager));
 	const right = h("div", { class: "w2-col" },
 		h("p", { class: "small muted" }, [t("editor.tab.w2pager"), p.name || t("editor.paging.pager_n", { n: sel.pager + 1 })].join(" \u203a ")),
 		encode,
