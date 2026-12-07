@@ -548,6 +548,9 @@ typedef struct {
 	// bcast_fault: the receiver didn't answer or refused the frequency
 	bool bcast;
 	bool bcast_fault;
+	// W2WFP FM radio (w2wfp.md 47): the broadcast band played on its own, from the FM radio screen. view.ch is then the
+	// station (an FM, receive only channel at its frequency); the channel or VFO comes back when it ends
+	bool fmr;
 	uint32_t bcast_khz;		// what the receiver reports it is tuned to, for the debug link (0 = not playing)
 #if CONFIG_DMR
 	radio_dmr_view_t dmr;
@@ -618,6 +621,10 @@ void radio_req_zone_pos(uint16_t pos);		// jump to a position in the zone
 void radio_req_zone(uint16_t index);
 void radio_req_vfo(bool on);
 void radio_req_vfo_step(int8_t dir);
+// W2WFP FM radio (w2wfp.md 47, CONFIG_BCAST_FM): play the station at hz (in the broadcast band), 0 = back to the
+// channel or VFO; step one broadcast step up (dir > 0) or down, wrapping in 87.5-108 MHz
+void radio_req_fmr(uint32_t hz);
+void radio_req_fmr_step(int8_t dir);
 void radio_req_vfo_set(uint32_t hz);		// RX frequency; TX keeps a split's offset where it can transmit, else = RX
 void radio_req_vfo_tx(uint32_t hz);		// the VFO's TX frequency (split), 0 = simplex; in the VFO only
 // Copy to VFO: what is in effect on the channel now (temporary changes too) becomes the VFO's own settings and the VFO

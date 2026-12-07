@@ -61,6 +61,9 @@ extern const ui_scr_def_t ui_aprs_screen, ui_aprs_heard_screen, ui_aprs_station_
 extern const ui_scr_def_t ui_fixed_pos_screen;	// ui_position.c
 #endif
 extern const ui_scr_def_t ui_gps_screen;	// ui_gps.c
+#if CONFIG_BCAST_FM
+extern const ui_scr_def_t ui_fmr_screen, ui_fmr_presets_screen;	// ui_fmradio.c
+#endif
 #if CONFIG_SATELLITE_TLE
 extern const ui_scr_def_t ui_satellite_screen;	// ui_satellite.c
 extern const ui_scr_def_t ui_satellite_passes_screen;	// ui_satellite.c
@@ -82,7 +85,7 @@ void item_num_set(ui_item_t *it, uint16_t n)
 // ======================= Hub =======================
 
 enum { HUB_LAST_CALLER, HUB_CONTACTS, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_CHANNELS, HUB_TOOLS, HUB_SETTINGS,
-       HUB_PAGER };
+       HUB_PAGER, HUB_FM_RADIO };
 
 static bool hub_has_last(void)
 {
@@ -93,14 +96,18 @@ static bool hub_has_last(void)
 // the decoder, and the CPS offers the Paging tab), so the menu offers it whether or not this codeplug has a pager yet
 static bool hub_has_pager(void) { return CONFIG_PAGER != 0; }
 
+// W2WFP FM radio (w2wfp.md 47): after the pager, on a radio with the broadcast band
+static bool hub_has_fmr(void) { return CONFIG_BCAST_FM && (ui_svc_features() & UI_FEAT_BCAST) != 0; }
+
 static uint16_t hub_count(void)
 {
-	return (uint16_t)((hub_has_last() ? 8 : 7) + (hub_has_pager() ? 1u : 0u));
+	return (uint16_t)((hub_has_last() ? 8 : 7) + (hub_has_pager() ? 1u : 0u) + (hub_has_fmr() ? 1u : 0u));
 }
 
 static uint8_t hub_entry(uint16_t i)
 {
-	return (uint8_t)(hub_has_last() ? i : i + 1u);
+	uint8_t e = (uint8_t)(hub_has_last() ? i : i + 1u);
+	return e == HUB_PAGER && !hub_has_pager() ? HUB_FM_RADIO : e;	// the FM radio follows the pager, or Settings
 }
 
 static void hub_item(uint16_t i, ui_item_t *it)
@@ -108,7 +115,7 @@ static void hub_item(uint16_t i, ui_item_t *it)
 	static const tr_id_t names[] = { TRN(HUB_ROW_LAST_CALLER, "Last caller"), TRN(TITLE_CONTACTS, "Contacts"),
 		TRN(TITLE_MESSAGES, "Messages"), TRN(TITLE_RECENT, "Recent"), TRN(TITLE_ZONES, "Zones"),
 		TRN(TITLE_CHANNELS, "Channels"), TRN(TITLE_TOOLS, "Tools"), TRN(TITLE_SETTINGS, "Settings"),
-		TRN(TITLE_PAGER, "Pager") };
+		TRN(TITLE_PAGER, "Pager"), TRN(TITLE_FM_RADIO, "FM radio") };
 	uint8_t e = hub_entry(i);
 	str_copy(it->label, sizeof it->label, tr(names[e]));
 	item_num(it, e);
@@ -138,6 +145,12 @@ static void hub_select(uint16_t i, bool hold)
 	};
 	(void)hold;
 	uint8_t e = hub_entry(i);
+#if CONFIG_BCAST_FM
+	if (e == HUB_FM_RADIO) {
+		ui_push(SCR_FMRADIO, 0);
+		return;
+	}
+#endif
 	if (e == HUB_LAST_CALLER) {
 		if (ui_recent_count() == 0) {
 			ui_toast(TR(EMPTY_NO_CALLS_HEARD, "No calls heard yet"));
@@ -8401,6 +8414,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #if CONFIG_ZONE_SHARE
 	[SCR_SHARE_TO] = &share_to_screen, [SCR_OFFER] = &offer_screen,
 	[SCR_OFFER_PREVIEW] = &preview_screen, [SCR_OFFER_ZONE] = &offer_zone_screen,
+#endif
+#if CONFIG_BCAST_FM
+	[SCR_FMRADIO] = &ui_fmr_screen, [SCR_FMR_PRESETS] = &ui_fmr_presets_screen,
 #endif
 #if CONFIG_DUAL_WATCH
 	[SCR_DUAL] = &ui_dual_screen, [SCR_DUAL_PICK] = &ui_dual_pick_screen,

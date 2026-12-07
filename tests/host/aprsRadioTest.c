@@ -593,14 +593,16 @@ static void test_busy_channel(void)
 	CHECK(hw.starts == 1);
 }
 
-// On a broadcast channel the beacon's carrier sense reads the channel receiver on 144.390, not the broadcast one
+// On the FM radio's station (w2wfp.md 47) the beacon's carrier sense reads the channel receiver on 144.390, not the
+// broadcast one, and the station plays again after it
 static void test_bcast_channel(void)
 {
 	reset();
-	chan.rx_hz = chan.tx_hz = 100100000u;
-	radio_sm_init(&sm, now);
 	aprs_set_test_call("Q1TST");
 	configure(60, false);
+	radio_req_t fm = { RREQ_FMR, 100100000, 0 };
+	radio_sm_request(&sm, &fm, now);
+	CHECK(sm.view.fmr && sm.view.bcast);
 	hw.noise_on_aprs = 30;	// a carrier on 144.390; the broadcast frequency is empty
 	aprs_view_t v;
 	aprs_get_view(&v);
@@ -610,7 +612,7 @@ static void test_bcast_channel(void)
 	run(10u * 1000u);
 	aprs_get_view(&v);
 	CHECK(hw.tx_calls == 0 && v.rf_busy == busy + 1);
-	CHECK(sm.view.bcast && sm.view.state == RS_RX);	// back on the broadcast channel, listening again
+	CHECK(sm.view.fmr && sm.view.bcast && sm.view.state == RS_RX);	// back on the station, listening again
 }
 
 static void test_ptt_cuts(void)

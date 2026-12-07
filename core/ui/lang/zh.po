@@ -1449,6 +1449,81 @@ msgctxt "FIND_HINT"
 msgid "PTT talk  OK open  # more"
 msgstr "PTT 通话  OK 打开  # 更多"
 
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_TOAST_ALREADY_SAVED"
+msgid "Already a preset"
+msgstr "已是预设"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_TOAST_FULL"
+msgid "Presets full"
+msgstr "预设已满"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_TOAST_SAVED"
+msgid "Station saved"
+msgstr "电台已保存"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_TOAST_NOT_SAVED"
+msgid "Not saved"
+msgstr "未保存"
+
+#: core/ui/ui_fmradio.c core/ui/ui_menus.c
+msgctxt "TITLE_FM_RADIO"
+msgid "FM radio"
+msgstr "FM 收音机"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_BODY_PRESET"
+msgid "Preset "
+msgstr "预设 "
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_BODY_PAUSED"
+msgid "Paused"
+msgstr "已暂停"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_HINT_TYPING"
+msgid "OK tune  Back clear"
+msgstr "OK 调谐  返回 清除"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_HINT"
+msgid "Up Down tune  OK presets"
+msgstr "上下 调谐  OK 预设"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_TOAST_NOT_BCAST"
+msgid "Not an FM broadcast frequency"
+msgstr "不是 FM 广播频率"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_ROW_SAVE"
+msgid "Save this station"
+msgstr "保存此电台"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_VALUE_PLAYING"
+msgid "Playing"
+msgstr "正在播放"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_TOAST_REMOVED"
+msgid "Preset removed"
+msgstr "预设已删除"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_TITLE_PRESETS"
+msgid "Presets"
+msgstr "预设"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_HINT_PRESETS"
+msgid "OK tune  Hold OK remove"
+msgstr "OK 调谐  长按 OK 删除"
+
 #: core/ui/ui_gps.c
 msgctxt "GPS_TITLE_STATUS"
 msgid "Status"

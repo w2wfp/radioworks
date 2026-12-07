@@ -401,7 +401,6 @@ void radio_core_start(void)
 	const crash_record_t *crash_rec = crash_last();
 	boot_safe = crash_rec != NULL && !(crash_rec->flags & CRASH_F_RAN) &&
 		    crash_rec->count >= RADIO_SAFE_AFTER_CRASHES;
-	radio_sm_boot_crashed(crash_rec != NULL && !(crash_rec->flags & CRASH_F_RAN));
 #endif
 	// The safe start key held at power-on (radio_boot_key_safe): read here, before the input task runs, since this is
 	// the radio's start (app.c: the board's input is set up before radio_core_start). A rescue that needs no record
@@ -664,6 +663,8 @@ radio_vfo_copy_t radio_req_vfo_copy_checked(void)
 	return r;
 }
 void radio_req_vfo_set(uint32_t hz) { post(RREQ_VFO_SET, (int32_t)hz, 0); }
+void radio_req_fmr(uint32_t hz) { post(RREQ_FMR, (int32_t)hz, pdMS_TO_TICKS(50)); }	// an end must not be lost
+void radio_req_fmr_step(int8_t dir) { post(RREQ_FMR_STEP, dir, 0); }
 void radio_req_vfo_tx(uint32_t hz) { post(RREQ_VFO_TX, (int32_t)hz, 0); }
 void radio_req_vfo_step_size(uint32_t hz) { post(RREQ_VFO_STEP_SIZE, (int32_t)hz, 0); }
 // PTT and monitor edges must not be lost (a lost release would keep transmitting until the time-out)

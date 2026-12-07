@@ -85,6 +85,9 @@
 #define CODEPLUG_KEY_W2_PAGER_GAP	0x8048u	// uint: the silence between a page's tones, ms (0-2000)
 #define CODEPLUG_KEY_W2_PAGER_DELAY	0x8049u	// uint: the silence before a page's first tone, ms (0-2000)
 #define CODEPLUG_KEY_W2_PAGER_SIDETONE	0x804Au	// enum: play the page through the speaker as it goes out, 0 off (absent), 1 on
+// W2WFP FM radio (w2wfp.md 47): written by the radio's FM radio screen, never by the CPS
+#define CODEPLUG_KEY_W2_FMR_PRESETS	0x804Cu	// bytes: the presets, u16 LE each in 10 kHz units (9810 = 98.1 MHz), at most 20
+#define CODEPLUG_KEY_W2_FMR_LAST	0x804Du	// uint: the last station, 10 kHz units
 // W2WFP (w2wfp.md 36.4): Mic gain for a mode of its own, 0..10, 2 dB a step as CODEPLUG_KEY_W2_MIC_GAIN; absent = the
 // radio's Mic gain. A P25 system that hears the radio quietly is fixed here without touching FM, DMR or NXDN
 #define CODEPLUG_KEY_W2_MIC_GAIN_FM	0x803Fu	// uint: FM's microphone gain

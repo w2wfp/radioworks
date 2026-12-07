@@ -75,6 +75,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "radio/radio_bcast.h"
 #include "ui_sim.h"
 #if CONFIG_SATELLITE_TLE
 #include "satellite/store.h"
@@ -1538,6 +1539,43 @@ void radio_req_vfo_step(int8_t dir)
 	view.ch.tx_hz = vfo_tx_hz;
 	changed();
 }
+// W2WFP FM radio, as the radio core (fmr_tune): view.ch the station, the channel or VFO back when it ends
+static channel_t fmr_back;
+static bool fmr_back_vfo;
+static bool bcast_rx;	// set below ("bcast"): the radio has the broadcast band
+void radio_req_fmr(uint32_t hz)
+{
+	if (hz == 0) {
+		if (view.fmr) {
+			view.fmr = view.bcast = false;
+			view.ch = fmr_back;
+			view.vfo = fmr_back_vfo;
+			changed();
+		}
+		return;
+	}
+	if (!bcast_rx || hz < 65000000u || hz > 108000000u)
+		return;
+	if (!view.fmr) {
+		fmr_back = view.ch;
+		fmr_back_vfo = view.vfo;
+		memset(&view.ch, 0, sizeof view.ch);
+		strcpy(view.ch.name, "FM radio");
+		view.ch.rx_only = true;
+		view.ch.bw = RADIO_BW_25K;
+		view.ch.power = CODEPLUG_POWER_DEFAULT;
+		view.vfo = false;
+		view.fmr = view.bcast = true;
+	}
+	view.ch.rx_hz = view.ch.tx_hz = hz;
+	changed();
+}
+void radio_req_fmr_step(int8_t dir)
+{
+	if (view.fmr)
+		radio_req_fmr(radio_bcast_step(view.ch.rx_hz, dir, 0));
+}
+
 // As the radio core: off the VFO, the VFO opens on the frequency (Find's Tune VFO)
 void radio_req_vfo_set(uint32_t hz)
 {
@@ -2737,6 +2775,11 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	view.volume = -1;	// no level passed on yet (power-up)
 	view.volume_src = RVOL_KNOB;
 	bcast_rx = false;
+	view.fmr = view.bcast = false;
+#if CONFIG_BCAST_FM
+	ui_svc_fmr_presets_set(NULL, 0);	// the presets and the last station start empty
+	ui_svc_fmr_last_set(0);
+#endif
 	p25_radio = false;
 	nxdn_radio = false;
 #if CONFIG_NXDN

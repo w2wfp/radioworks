@@ -49,6 +49,10 @@ typedef enum {
 #if CONFIG_BACKLIGHT_TEST
 	SCR_BL_TEST,			// Settings > Advanced > Backlight tests
 #endif
+#if CONFIG_BCAST_FM
+	SCR_FMRADIO,			// W2WFP FM radio: the broadcast band on its own (w2wfp.md 47)
+	SCR_FMR_PRESETS,		// W2WFP FM radio: its presets, saved on the radio
+#endif
 #if CONFIG_PAGER
 	SCR_PAGER,			// W2WFP the page heard: the screen flashes red and white for two minutes (paging.md 5)
 	SCR_PAGER_SEND,			// W2WFP the pagers to send one from, with its two confirmations (paging.md 6)
@@ -121,7 +125,7 @@ typedef struct {
 	bool (*key)(const input_event_t *ev);		// screen keys before the list's own (true: used)
 	void (*draw)(void);				// own drawing instead of the list
 	void (*enter)(void);				// on push
-#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE
+#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_BCAST_FM
 	void (*leave)(void);				// on leaving the stack (BACK, Home, replaced)
 #endif
 	const ui_filter_def_t *filter;			// SF_FILTER: the rows before filtering (NULL: not a filtered list)

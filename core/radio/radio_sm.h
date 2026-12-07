@@ -180,6 +180,8 @@ typedef enum {
 	RREQ_TONE_BURST,	// arg: 1 on, 0 off; arg2: the burst's longest time in ms (0 = until off or the TX time-out)
 	RREQ_TONE_BURST_KEY,	// arg: 1 down, 0 up; at least RADIO_BURST_MIN_MS
 	RREQ_PAGE,		// W2WFP a page to send (radio/pager.h): arg and arg2 the tones, each Hz in bits 31:16 and ms in 15:0
+	RREQ_FMR,		// W2WFP FM radio: arg = the station's Hz, 0 = end it (w2wfp.md 47)
+	RREQ_FMR_STEP,		// W2WFP FM radio: arg = +1 / -1, one broadcast step
 	RREQ_SETTINGS,		// radio_task.c: the pending settings were copied with radio_sm_set_settings
 	RREQ_POWER_OFF,		// switching off: ARS deregistration (radio_power_off_busy until done); arg 1 = canceled
 	RREQ_RELOAD,		// the settings' preferences changed: read them again (codeplug changes are noticed alone)
@@ -349,6 +351,12 @@ typedef struct {
 #if CONFIG_BCAST_FM
 	bool bcast_on;			// the broadcast receiver is powered (radio_bcast.h)
 	bool bcast_missing;		// it didn't answer: the band is heard on the channel receiver from then on (bcast_tune)
+#if CONFIG_BCAST_FM
+	// W2WFP FM radio (w2wfp.md 47): what view.ch was before the station, put back when it ends
+	channel_t fmr_ch;
+	bool fmr_vfo;
+	uint8_t fmr_base_mode;
+#endif
 	int8_t bcast_audio_out;		// last board.bcast audio / volume sent, -1 = not yet
 	int8_t bcast_volume_out;
 #endif
@@ -711,9 +719,6 @@ void radio_sm_t3_brief(radio_sm_t *sm);
 // saved channel or VFO, and saves its own position at once, so a frequency that crashes the radio cannot crash the
 // start that is meant to escape it, nor come back at the next one
 void radio_sm_boot_safe(bool safe);
-// The last start crashed and never ran clean (CRASH_F_RAN clear), whatever the build: a saved channel or VFO in the
-// broadcast band (radio_bcast_band) starts on the VFO instead, saved at once
-void radio_sm_boot_crashed(bool crashed);
 // The safe start key: the board's last side key (board.side_keys) held at power-on without PTT, so the bootloader's
 // combination is never mistaken for it. keys: board.input->scan() at the radio's start. A rescue that needs no crash
 // record at all (docs/spec/crash-log.md)

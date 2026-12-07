@@ -48,7 +48,7 @@ extern radio_view_t ui_svc_view;
 #define UI_FEAT_ROAMING		(1u << 15)	// ui_svc_roam (DMR repeater roaming, the radio core)
 #define UI_FEAT_VIBRATE		(1u << 16)	// ui_svc_vibrate: CONFIG_VIBRATE and hal_power_t.vibrate
 #define UI_FEAT_VOLUME		(1u << 17)	// the volume is the radio's to set: no knob (radio_volume_soft), VOL key + Settings
-#define UI_FEAT_BCAST		(1u << 18)	// a broadcast FM receiver (radio_bcast_capable): its VFO step setting
+#define UI_FEAT_BCAST		(1u << 18)	// the broadcast band (CAP_BCAST_FM): the FM radio and its step setting
 #define UI_FEAT_ZONE_SHARE	(1u << 19)	// ui_svc_zone_* (zone sharing over DMR data, CONFIG_ZONE_SHARE)
 #define UI_FEAT_VOLUME_KNOB	(1u << 21)	// the MCU reads a volume knob (radio_volume_knob): Settings > Key lock > Knob when locked
 #define UI_FEAT_REF_TRIM	(1u << 20)	// a reference trim (hal_radio_t.ref_trim, radio/ref_trim.h): Freq trim setting
@@ -516,6 +516,13 @@ enum {
 	UI_ACCENT_PURPLE, UI_ACCENT_PINK, UI_ACCENT_COUNT
 };
 int32_t ui_svc_setting_get(uint8_t id);
+// W2WFP FM radio (w2wfp.md 47): its presets and last station, kept on the radio in the codeplug's settings area (keys
+// 0x804C, 0x804D), never written by the CPS. Hz; the presets in order, at most UI_FMR_PRESETS_MAX; 0: none saved
+#define UI_FMR_PRESETS_MAX	20
+uint8_t ui_svc_fmr_presets(uint32_t *hz, uint8_t max);
+bool ui_svc_fmr_presets_set(const uint32_t *hz, uint8_t n);
+uint32_t ui_svc_fmr_last(void);
+void ui_svc_fmr_last_set(uint32_t hz);
 bool ui_svc_setting_set(uint8_t id, int32_t value);
 // The RAM table behind the stub (defaults until set): for the settings no package stores
 int32_t ui_svc_ram_get(uint8_t id);

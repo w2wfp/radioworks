@@ -243,6 +243,7 @@ static const uint32_t vfo_start_hz[] = { 146520000, 145500000, 446000000, 433500
 
 // Used ahead of their definitions by the emergency and trunking code
 static void ptt_down(radio_sm_t *sm, uint32_t now_ms);
+static void fmr_off(radio_sm_t *sm, bool retune, uint32_t now_ms);	// W2WFP FM radio (w2wfp.md 47)
 static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms);
 
 #if CONFIG_MDC
@@ -791,10 +792,23 @@ static bool bcast_listening(const radio_sm_t *sm)
 	if (!own_rx || sm->view.am) {
 		return false;
 	}
-	// The broadcast receiver, or the band on the channel receiver (no broadcast receiver, or it didn't answer: 4.3). A
-	// station is wideband FM, which the channel receiver's noise squelch reads as noise (its deviation is several times
-	// the filter's): its squelch would never open, and the band played nothing. A station plays whatever the squelch
-	return (sm->view.bcast && !sm->view.bcast_fault) || (!sm->view.bcast && radio_bcast_band(sm->view.ch.rx_hz));
+	// The FM radio's station (w2wfp.md 47) on the broadcast receiver, or on the channel receiver (no broadcast
+	// receiver, or it didn't answer: 4.3). A station is wideband FM, which the channel receiver's noise squelch reads as
+	// noise (its deviation is several times the filter's): its squelch would never open. A station plays whatever the
+	// squelch
+	return sm->view.fmr && ((sm->view.bcast && !sm->view.bcast_fault) || (!sm->view.bcast && radio_bcast_band(sm->view.ch.rx_hz)));
+#else
+	(void)sm;
+	return false;
+#endif
+}
+
+// W2WFP (w2wfp.md 47): a channel in the broadcast band outside the FM radio (an older codeplug's, until the CPS
+// removes it) is silent: its squelch never opens
+static bool bcast_shut(const radio_sm_t *sm)
+{
+#if CONFIG_BCAST_FM
+	return !sm->view.fmr && !sm->view.am && radio_bcast_band(sm->view.ch.rx_hz);
 #else
 	(void)sm;
 	return false;
@@ -1123,7 +1137,9 @@ static void bcast_tune(radio_sm_t *sm)
 {
 	// A safe start (a crash that repeated) leaves the second receiver off as well: the band plays on the channel receiver,
 	// so a radio that kept restarting on a broadcast frequency starts
-	sm->view.bcast = !sm->view.am && !sm->hotspot && !sm->bcast_missing && !sm->safe_start && radio_bcast_channel(&sm->view.ch);
+	// W2WFP (w2wfp.md 47): only the FM radio's station; a channel left in the band by an older codeplug is silent
+	sm->view.bcast = sm->view.fmr && !sm->view.am && !sm->hotspot && !sm->bcast_missing && !sm->safe_start &&
+			 radio_bcast_channel(&sm->view.ch);
 	if (!sm->view.bcast) {
 		bcast_power(sm, false);
 		// A receiver that didn't answer keeps saying so while the band plays on the channel receiver
@@ -1580,6 +1596,18 @@ static void vfo_use(radio_sm_t *sm, uint8_t idx)
 }
 #endif
 
+// W2WFP (w2wfp.md 47): a frequency a channel or the VFO tunes: one of the board's bands, not the broadcast band, which
+// only the FM radio screen plays (fmr_tune). A channel there from an older codeplug is silent until the CPS removes it
+static bool ch_band_ok(uint32_t hz)
+{
+#if CONFIG_BCAST_FM
+	if (radio_bcast_band(hz)) {
+		return false;
+	}
+#endif
+	return board_in_band(hz, false);
+}
+
 radio_vfo_copy_t radio_vfo_copy_check(const channel_t *ch, bool in_vfo)
 {
 	if (!VFO_AVAILABLE) {
@@ -1591,7 +1619,7 @@ radio_vfo_copy_t radio_vfo_copy_check(const channel_t *ch, bool in_vfo)
 	if (ch->kind != CODEPLUG_KIND_NONE || (ch->mode == RADIO_MODE_DMR ? !CONFIG_VFO_DMR : !CONFIG_VFO_FM)) {
 		return VFO_COPY_NO_MODE;	// the VFO holds plain FM and DMR only
 	}
-	if (!board_in_band(ch->rx_hz, false) || (ch->tx_hz != 0 && !board_in_band(ch->tx_hz, false))) {
+	if (!ch_band_ok(ch->rx_hz) || (ch->tx_hz != 0 && !board_in_band(ch->tx_hz, false))) {
 		return VFO_COPY_OUT_OF_BAND;
 	}
 	return VFO_COPY_OK;
@@ -1663,6 +1691,9 @@ static uint32_t band_wrap(uint32_t hz, int dir)
 	uint32_t best = 0;
 	for (uint8_t i = 0; i < board_band_count(); i++) {
 		const band_t *b = &board.bands[i];
+		if (!ch_band_ok(b->lo_hz) && !ch_band_ok(b->hi_hz)) {
+			continue;	// the broadcast band: the FM radio's (w2wfp.md 47)
+		}
 		if (dir > 0 && b->lo_hz > hz && (!found || b->lo_hz < best)) {
 			best = b->lo_hz;
 			found = true;
@@ -1676,6 +1707,9 @@ static uint32_t band_wrap(uint32_t hz, int dir)
 	}
 	for (uint8_t i = 0; i < board_band_count(); i++) {
 		const band_t *b = &board.bands[i];
+		if (!ch_band_ok(b->lo_hz) && !ch_band_ok(b->hi_hz)) {
+			continue;
+		}
 		uint32_t edge = dir > 0 ? b->lo_hz : b->hi_hz;
 		if (!found || (dir > 0 ? edge < best : edge > best)) {
 			best = edge;
@@ -1699,7 +1733,7 @@ static void vfo_step(radio_sm_t *sm, int dir, uint32_t now_ms)
 	}
 #endif
 	uint32_t next;
-	if (hz > 0 && hz <= (int64_t)UINT32_MAX && board_in_band((uint32_t)hz, false)) {
+	if (hz > 0 && hz <= (int64_t)UINT32_MAX && ch_band_ok((uint32_t)hz)) {
 		next = (uint32_t)hz;
 	} else {
 		next = band_wrap(sm->view.ch.rx_hz, dir);
@@ -8092,6 +8126,7 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 	if (sm->ptt) {
 		return;
 	}
+	fmr_off(sm, true, now_ms);	// W2WFP FM radio: PTT talks on the channel or VFO the station replaced
 #if CONFIG_DMR_TRUNK
 	if (sm->t3_fb == 2) {
 		t3_to_fallback(sm, now_ms);	// looking for the TSCC from the fallback channel: PTT talks on the fallback
@@ -8905,21 +8940,13 @@ static void vfo_saved_get(const settings_t *st, uint8_t idx, vfo_saved_t *o)
 			    st->vfo_sfr };
 }
 
-// The last start crashed and never ran clean (radio_sm_boot_crashed): a saved broadcast frequency is not restored
-static bool boot_crashed;
-
-void radio_sm_boot_crashed(bool crashed)
-{
-	boot_crashed = crashed;
-}
-
-// A saved frequency this start leaves alone: none of the board's bands, or the broadcast band after a crash. The band
-// that locked radios up (crash-log.md 3.1) is the one a crash most likely came from: one crash is enough
+// A saved frequency this start leaves alone: none of the bands a channel or the VFO tunes (ch_band_ok), which leaves
+// out the broadcast band (w2wfp.md 47), where radios once locked up (hardware-dm32.md 8.7)
 static bool boot_dropped;	// this start passed a saved VFO over: the one it starts on is saved at once
 
 static bool boot_skips(uint32_t hz)
 {
-	return !board_in_band(hz, false) || (boot_crashed && radio_bcast_band(hz));
+	return !ch_band_ok(hz);
 }
 
 static void restore_vfo(radio_sm_t *sm, const settings_t *st, uint8_t idx)
@@ -9052,8 +9079,8 @@ static void select_position(radio_sm_t *sm, uint16_t zi, uint16_t number, uint16
 // Note the position and the VFO in the settings (saved later, when they rest; settings_end only marks changes)
 static void persist(radio_sm_t *sm, uint32_t now_ms)
 {
-	if (sm->hotspot) {
-		return;		// the hotspot's frequencies are the host's, not the radio's
+	if (sm->hotspot || sm->view.fmr) {
+		return;		// the hotspot's frequencies are the host's, not the radio's; a station is never saved (fmr_tune)
 	}
 	settings_t *st = settings_begin();
 	bool vfo = sm->view.vfo;
@@ -9395,6 +9422,7 @@ static uint32_t zone_sum(const radio_sm_t *sm)
 static void reload(radio_sm_t *sm, uint32_t now_ms)
 {
 	settings_t *st = &st_copy;
+	fmr_off(sm, false, now_ms);	// W2WFP FM radio: the channel it replaced is the one read again (and tuned below)
 	roam_cancel(sm, now_ms);	// back to the site the search started from first
 	settings_read(st);
 #if CONFIG_DMR_ROAMING
@@ -9443,11 +9471,11 @@ static void reload(radio_sm_t *sm, uint32_t now_ms)
 	kv_load(sm, now_ms);	// after the settings: the keys hold over the radio's own copies
 #if CONFIG_RX_EXT
 	// A VFO left in the receive range past the table, now off, goes back to a band the next time it is used
-	if (sm->vfo_seeded && !board_in_band(sm->vfo_ch.rx_hz, false)) {
+	if (sm->vfo_seeded && !ch_band_ok(sm->vfo_ch.rx_hz)) {
 		sm->vfo_seeded = false;
 	}
 #if CONFIG_DUAL_WATCH
-	if (sm->vfo_other.seeded && !board_in_band(sm->vfo_other.ch.rx_hz, false)) {
+	if (sm->vfo_other.seeded && !ch_band_ok(sm->vfo_other.ch.rx_hz)) {
 		sm->vfo_other.seeded = false;
 	}
 #endif
@@ -9681,7 +9709,7 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 			tune(sm, now_ms);
 		}
 	}
-	boot_crashed = boot_dropped = false;	// this start's only
+	boot_dropped = false;	// this start's only
 	sm->rssi_published = sm->view.rssi_dbm;
 #if CONFIG_APRS
 	aprs_init(now_ms);
@@ -9796,7 +9824,84 @@ static const uint8_t req_flags[RREQ_COUNT] = {
 	[RREQ_DMR_CALL_BACK] = RQ_SELECTED,
 	[RREQ_DMR_TARGET_CLEAR] = RQ_SELECTED,
 	[RREQ_DMR_HEAR_ALL] = RQ_SELECTED,
+	[RREQ_FMR] = RQ_KEEP_ROAM,
+	[RREQ_FMR_STEP] = RQ_KEEP_ROAM,
 };
+
+#if CONFIG_BCAST_FM
+// --- W2WFP FM radio (w2wfp.md 47): the broadcast band on its own, from the FM radio screen ---
+//
+// view.ch becomes the station, an FM receive only channel, and the channel or VFO it replaced comes back when the
+// screen ends it, PTT is pressed, or anything else retunes the radio. Nothing of it is saved by persist(): a start is
+// never on a station. The station plays on the broadcast receiver where the board has one, else on the channel
+// receiver, listened to whatever the squelch (bcast_listening)
+#define FMR_LO_HZ	87500000u	// where the steps wrap: the band of the Americas and Europe (a typed 65-87.5 MHz still plays)
+#define FMR_HI_HZ	108000000u
+
+static void fmr_off(radio_sm_t *sm, bool retune, uint32_t now_ms)
+{
+	if (!sm->view.fmr) {
+		return;
+	}
+	sm->view.fmr = false;
+	sm->view.ch = sm->fmr_ch;
+	sm->view.vfo = sm->fmr_vfo;
+	sm->base_mode = sm->fmr_base_mode;	// tune() set the station's FM there
+	set_temporary(sm);
+	if (retune) {
+		tune(sm, now_ms);
+	}
+	changed(sm);
+}
+
+static void fmr_tune(radio_sm_t *sm, uint32_t hz, bool busy, uint32_t now_ms)
+{
+	if (hz == 0) {
+		fmr_off(sm, true, now_ms);
+		return;
+	}
+	if (busy || sm->ptt || !radio_bcast_band(hz)) {
+		return;
+	}
+	if (!sm->view.fmr) {
+#if CONFIG_SCAN
+		scan_stop_asked(sm, true, now_ms);	// FM only: a scan or dual watch ends where it started
+#endif
+		sm->fmr_ch = sm->view.ch;
+		sm->fmr_vfo = sm->view.vfo;
+		sm->fmr_base_mode = sm->base_mode;
+		channel_t *c = &sm->view.ch;
+		memset(c, 0, sizeof(*c));
+		strcpy(c->name, "FM radio");	// fits CODEPLUG_NAME_LEN
+		c->mode = RADIO_MODE_FM;
+		c->bw = RADIO_BW_25K;
+		c->rx_only = true;
+		c->power = CODEPLUG_POWER_DEFAULT;
+		c->timeslot = 1;
+		sm->view.vfo = false;
+		sm->view.fmr = true;
+	}
+	sm->view.ch.rx_hz = sm->view.ch.tx_hz = hz;
+	tune(sm, now_ms);
+	changed(sm);
+}
+
+static void fmr_step(radio_sm_t *sm, int dir, bool busy, uint32_t now_ms)
+{
+	if (!sm->view.fmr || dir == 0) {
+		return;
+	}
+	uint32_t hz = radio_bcast_step(sm->view.ch.rx_hz, dir > 0 ? 1 : -1, sm->set.bcast_step);
+	if (hz > FMR_HI_HZ) {
+		hz = radio_bcast_step(FMR_LO_HZ - 1u, 1, sm->set.bcast_step);	// past the top: the first station up
+	} else if (hz < FMR_LO_HZ) {
+		hz = radio_bcast_step(FMR_HI_HZ + 1u, -1, sm->set.bcast_step);
+	}
+	fmr_tune(sm, hz, busy, now_ms);
+}
+#else
+static void fmr_off(radio_sm_t *sm, bool retune, uint32_t now_ms) { (void)sm; (void)retune; (void)now_ms; }
+#endif
 
 // --- The requests' own work (radio_sm_request). busy: transmitting, a hotspot or the air bench has the radio ---
 
@@ -9878,7 +9983,7 @@ static void vfo_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint3
 
 static void vfo_set_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
 {
-	if (busy || !VFO_AVAILABLE || req->arg <= 0 || !board_in_band((uint32_t)req->arg, false)) {
+	if (busy || !VFO_AVAILABLE || req->arg <= 0 || !ch_band_ok((uint32_t)req->arg)) {
 		return;
 	}
 	vfo_set_hz(sm, (uint32_t)req->arg);
@@ -10509,6 +10614,10 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		vfo_pick = o->vfo && o->pos == sm->vfo_idx ? !sm->vfo_idx : sm->vfo_idx;
 	}
 #endif
+	if ((flags & RQ_RETUNES) != 0 || req->type == RREQ_SCAN || req->type == RREQ_SCAN_VFO || req->type == RREQ_DUAL ||
+	    req->type == RREQ_HS_ENTER) {
+		fmr_off(sm, true, now_ms);	// W2WFP FM radio: the channel or VFO back before the change starts from it
+	}
 	if ((flags & RQ_RETUNES) != 0) {
 		scan_stop(sm, dual_running(sm), now_ms);	// dual watch: the change starts from the selected one
 	}
@@ -10526,6 +10635,10 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	case RREQ_ZONE_POS: zone_pos_request(sm, req, busy, now_ms); break;
 	case RREQ_ZONE: zone_request(sm, req, busy, now_ms); break;
 	case RREQ_VFO: vfo_request(sm, req, busy, now_ms); break;
+#if CONFIG_BCAST_FM
+	case RREQ_FMR: fmr_tune(sm, (uint32_t)req->arg, busy, now_ms); break;
+	case RREQ_FMR_STEP: fmr_step(sm, req->arg, busy, now_ms); break;
+#endif
 	case RREQ_VFO_COPY:
 		if (!busy) {
 			vfo_copy(sm, now_ms);
@@ -11814,7 +11927,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	// W2WFP (w2wfp.md 36): with the squelch set, a carrier under the receive sensitivity's level doesn't open it
 	bool sens_ok = sq == 0 || st.rssi_dbm >= rx_sens_floor_dbm(sm->set.rx_sens);
 	bool opens = (listening || (sm->view.tone_ok && sens_ok && (sq == 0 || st.noise < open_below))) &&
-		     !dual_peeking(sm) && !parked(&sm->view.ch);
+		     !dual_peeking(sm) && !parked(&sm->view.ch) && !bcast_shut(sm);
 	bool holds = listening || (sm->view.tone_ok && (sq == 0 || st.noise < open_below + RADIO_SQL_HYST_DB));
 	uint8_t need = close_need(sm, &st, sq);		// for the close below
 

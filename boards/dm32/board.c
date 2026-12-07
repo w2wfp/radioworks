@@ -31,8 +31,8 @@ static const band_t bands[] = {
 	{ 108000000, 137000000, false },	// the air band, AM receive only (docs/spec/airband-and-broadcast.md 3)
 #endif
 #if CONFIG_BCAST_FM
-	// Receive only, on the channel receiver: the second receiver is not used on this board (see board.bcast below).
-	// A start after a crash with no clean run between passes a saved frequency here over (radio_sm_init, 8.7)
+	// Receive only, on the channel receiver (board.bcast below is NULL). Only the FM radio screen tunes it: the core
+	// refuses it to channels and the VFO (W2WFP 1.9.12, w2wfp.md 47)
 	{ 65000000, 108000000, false },		// the broadcast band (airband-and-broadcast.md 4)
 #endif
 #if CONFIG_RX_EXT

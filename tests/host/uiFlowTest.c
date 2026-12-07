@@ -435,6 +435,22 @@ static const flow_t flows[] = {
 #endif
 	{ "S FM broadcast step on a radio with the receiver", "bcast", "ok 7 3 down down down down", "shows=FM_broadcast_step",
 	  7, false },
+	// W2WFP FM radio (w2wfp.md 47): the menu's last entry on a radio with the band; digits type a station, OK opens the
+	// presets, a long OK saves one, Back ends it and the channel comes back
+	{ "W FM radio from the menu", "bcast", "ok 9", "screen=fmradio shows=FM_radio shows=88.1 shows=MHz", 2, false },
+	{ "W FM radio: a station typed", "bcast", "ok 9 9 8 1 ok", "screen=fmradio shows=98.1", 6, false },
+	{ "W FM radio: not a broadcast frequency", "bcast", "ok 9 1 4 6 ok", "screen=fmradio toast=Not_an_FM_broadcast_frequency",
+	  6, false },
+	{ "W FM radio: up steps to the next station", "bcast", "ok 9 up", "screen=fmradio shows=88.3", 3, false },
+	{ "W FM radio: presets", "bcast", "ok 9 ok", "screen=fmpresets shows=Save_this_station", 3, true },
+	{ "W FM radio: a station saved", "bcast", "ok 9 ok ok", "screen=fmpresets toast=Station_saved shows=88.1_MHz", 4,
+	  true },
+	{ "W FM radio: a long OK saves too, once", "bcast", "ok 9 long:ok long:ok", "screen=fmradio toast=Already_a_preset",
+	  4, true },
+	{ "W FM radio: Back ends it", "bcast", "ok 9 back", "screen=hub", 3, false },
+	{ "W FM radio: presets stay after it ends", "bcast", "ok 9 long:ok back 9 ok", "screen=fmpresets shows=88.1_MHz",
+	  6, true },
+	{ "W FM radio: none without the band", "", "ok 9", "screen=hub", 2, false },
 	{ "11 dual watch talk back on", "", "ok 7 3 down down down down down down ok", "shows=Dual_watch_talk_back", 13,
 	  false },
 	{ "11 dual watch talk back: a call on B", TALK_BACK, "tune:b call:9991234,91,g wait:4000", "dual=1 sel=B", 0,
