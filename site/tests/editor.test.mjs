@@ -274,8 +274,8 @@ test("the Pager row picks the channel's page codes, up to ten (paging.md 3.1)", 
 	const f = field("pagers");
 	assert.equal(f.type, "custom");	// a button that opens the members dialog, not a one-of-a-list select
 	assert.equal(field("pager"), undefined, "the single pager row is gone: the codes picker is the one row");
-	assert.equal(f.show({ mode: "fm", kind: 0 }), true);	// an FM channel decodes the tones (paging.md 2.2)
-	assert.equal(f.show({ mode: "dmr", kind: 0 }), false);
+	assert.ok(!f.show || f.show({ mode: "fm", kind: 0 }));	// an FM channel decodes the tones (paging.md 2.2)
+	assert.ok(!f.show || f.show({ mode: "dmr", kind: 0 }));	// ... and a digital call's voice (2.1)
 });
 
 test("a channel keeps the MDC setting alone: the ID a burst carries is the radio's one", () => {
@@ -316,4 +316,14 @@ test("the MDC-1200 page's tick box shows the same IDs as decimal numbers (mdc120
 	// and back: the codeplug held 8726 all along
 	assert.equal(mdcAreaText(8726), "2216");
 	assert.equal(mdcArea(t)("8726").value, 0x8726);
+});
+
+// W2WFP paging (paging.md 3): a channel of any mode or kind gets the Pager row, not only FM (a P25 trunked talk group
+// pages over its calls' voice; the row was hidden there, so a P25 page could not be set up)
+test("channel form: the Pager row on every channel", () => {
+	const m = empty();
+	const f = channelForm(m, (k) => k).find((x) => x.key === "pagers");
+	assert.ok(f, "the form has the row");
+	for (const r of [{ mode: "fm" }, { mode: "dmr" }, { mode: "dmr", kind: 3, params: {} }, { mode: "dmr", kind: 4, params: {} }])
+		assert.ok(!f.show || f.show(r), JSON.stringify(r));
 });

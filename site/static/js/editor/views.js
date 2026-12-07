@@ -506,9 +506,6 @@ export function channelForm(m, t, { features = null } = {}) {
 		fm(sel("mdc", "editor.col.mdc", () => mdcOptions(t), { disabled: noTx })),
 		// W2WFP (mdc1200.md 2): one ID for the whole radio, set on the Radio tab
 		fm({ type: "note", key: "mdcNote", text: (value, w) => (!w?.mdc ? "" : t("editor.mdc.radio_id")) }),
-		// W2WFP paging (paging.md 3): the page codes this channel answers, from the Paging tab's list. An FM channel
-		// decodes their tones from its received audio (paging.md 2.2), and up to ten of them are a page group (3.1)
-		fm(pagerField(m, t)),
 		dmr({ group: t("editor.form.digital") }),
 		dmr(sel("colorCode", "editor.col.cc", () => [...Array(16).keys()].map((n) => [n, String(n)]))),
 		dmr(sel("timeslot", "editor.col.ts", (r) => tsOptions(r, t), { get: tsGet, set: tsSet })),
@@ -536,6 +533,11 @@ export function channelForm(m, t, { features = null } = {}) {
 		dmr(sel("aliasTs1", "editor.col.alias_ts1", () => aliasOptions(t))),
 		dmr(sel("aliasTs2", "editor.col.alias_ts2", () => aliasOptions(t))),
 		dmr(chk("noBeep", "editor.col.no_beep")),
+		// W2WFP paging (paging.md 3): the page codes this channel answers, from the Paging tab's list, on every kind of
+		// channel. The tones are decoded from the audio the channel plays: FM's receiver (paging.md 2.2), a digital
+		// call's voice (2.1), a trunked talk group's calls (2.4). Up to ten of them are a page group (3.1)
+		{ group: t("editor.tab.w2pager") },
+		pagerField(m, t),
 		{ group: t("editor.form.scan") },
 		chk("zoneSkip", "editor.col.zone_skip"),
 		chk("hideTg", "editor.col.hide_tg"),	// W2WFP: simple mode shows no talkgroup on this channel

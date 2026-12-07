@@ -223,7 +223,8 @@ other advanced tabs, laid out as the 2-tone (Analog) page of a Kenwood's KPG is 
 
 The box under it lists the channels that use it, so a pager nobody pages with is visible as such.
 
-The channel's own row is in Mode/Channel's Channel Information, **Pager**, on an analog (FM) channel: None, one of
+The channel's own row is in Mode/Channel's Channel Information, **Pager** in its Paging group, on a channel of any
+mode or kind (FM, DMR, P25, NXDN, a trunked talk group; section 2): None, one of
 the tab's pagers by name, or the count of the codes it carries. It opens the list to add pagers to the channel or
 take them off, ten at most, and stores only their indexes. Deleting a pager clears it from every channel that had
 it, and copying one leaves those channels on the copy.

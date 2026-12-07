@@ -53,8 +53,9 @@ Find your problem in the left column. Try the fixes in order.
 | Problem | Check |
 |---|---|
 | **Windows says the program isn't safe** | It is not signed yet. Click **More info**, **Run anyway** |
-| **The Mac says it can't check the program, or that it is damaged** | Can't check: **System Settings > Privacy & Security**, **Open Anyway**. Damaged: a copy from before 2.0.2; download it again |
+| **The Mac says it can't check the program, or that it is damaged** | Can't check: **System Settings > Privacy & Security**, **Open Anyway**. Damaged: the Mac copy isn't signed. Right-click **Install RadioWorks CPS** in the zip, choose **Open**, then **Open** again: it copies the CPS to Applications and signs it for that Mac |
 | **A page isn't heard, or alerts on the wrong channel in scan** | Update to 1.9.10 or later: pages up to 2 % off their programmed tones are heard, and a channel without a pager no longer alerts with another channel's |
+| **A page over P25 or DMR isn't heard, or opens on another talk group** | Update to firmware 1.9.14 and CPS 2.0.7. The radio's voice decoder makes a tone wobble a few percent, and 1.9.14 rides through that. On a trunked channel a page now opens only on the talk group whose channel has the pager. Give the pager to a digital or trunked channel in its channel form, under **Paging** |
 | **"Port in use"** | Another program (or another CPS window) has the cable. Close it, or unplug the cable and plug it back in |
 | **The install can't start** | Turn the radio off. Hold **PTT** and **SK1** and turn it on (green LED). Run Install again |
 | **My radio changes got undone** | Some settings come from the codeplug each time it loads ([the rules](02-codeplug-basics.md#settings-on-the-radio-vs-in-the-cps)). Set them to **Not set** in the CPS to control them from the radio |
