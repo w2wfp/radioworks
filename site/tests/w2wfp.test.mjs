@@ -1752,3 +1752,27 @@ test("FM broadcast channels are dropped on read and never imported", async () =>
 	assert.equal(radioBandOk(98100000), false);
 	assert.equal(radioBandOk(118100000), true);
 });
+
+// A trunked system's talkgroup list draws (a codeplug with P25 trunk talkgroups threw "tgOf is not defined" on open)
+test("talkgroup personalities draw with their group", async () => {
+	const { personalityTab } = await import("../static/js/editor/kpg.js");
+	const { empty } = await import("../static/js/codeplug/model.js");
+	let all = [];
+	const h = (tag, attrs, ...kids) => {
+		const o = { tag, attrs, kids: kids.flat(), on: {}, style: {}, classList: { add() {}, remove() {}, toggle() {} },
+			addEventListener(k, f) { o.on[k] = f; }, append() {}, appendChild() {}, setAttribute() {} };
+		all.push(o);
+		return o;
+	};
+	const m = empty();
+	const g = { name: "Fire 1", id: 1, type: "group" };
+	m.contacts.push(g);
+	m.w2systems = [{ name: "FM", proto: "fm" }, { name: "Trunk", proto: "p25t" }];
+	m.channels.push({ name: "TG 1", kind: 3, rxHz: 453150000, txHz: 453150000, w2sys: 1, contact: g });
+	const ctx = { model: m, t: (k) => k, h, button: (l, f, o) => h("button", o, l), change() {}, openChannel() {},
+		refresh() { all = []; personalityTab(ctx); } };
+	personalityTab(ctx);
+	all.filter((x) => x.tag === "tr" && x.on.click)[1].on.click();	// pick the trunked system
+	assert.ok(all.some((x) => x.tag === "td" && x.kids.includes("1  Fire 1")), "the list shows the talkgroup");
+	assert.ok(all.some((x) => x.tag === "input" && x.attrs?.value === 1), "the editor shows its ID");
+});

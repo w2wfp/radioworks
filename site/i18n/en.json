@@ -3035,6 +3035,7 @@
  "editor.paging.dur_2nd": "Duration of 2nd Tone [s]",
  "editor.paging.dur_3rd": "Duration of 3rd Tone [s]",
  "editor.paging.dur_4th": "Duration of 4th Tone [s]",
+ "editor.paging.dur_help": "Sent for this long. The radio opens when a tone holds for half this (at least 0.25 s).",
  "editor.paging.dur_cd_help": "Empty: the 2nd tone's duration.",
  "editor.paging.dur_1st_single": "One-tone page: this duration is not used.",
  "editor.paging.dur_single_help": "A one-tone page plays for this duration.",

@@ -180,8 +180,8 @@ export function pagingTab(ctx) {
 			// The tones that go out, as KPG's Encode section has them; the Decode box below is what the radio hears
 			encField("encAHz10", t("editor.paging.enc_tone_1"), t("editor.paging.enc_tone_help")),
 			encField("encBHz10", t("editor.paging.enc_tone_2"), null),
-			lenField("aLen", t("editor.paging.dur_1st"), single ? t("editor.paging.dur_1st_single") : null, 10),
-			lenField("bLen", single ? t("editor.paging.dur_single") : t("editor.paging.dur_2nd"), single ? t("editor.paging.dur_single_help") : null, 30),
+			lenField("aLen", t("editor.paging.dur_1st"), single ? t("editor.paging.dur_1st_single") : t("editor.paging.dur_help"), 10),
+			lenField("bLen", single ? t("editor.paging.dur_single") : t("editor.paging.dur_2nd"), single ? t("editor.paging.dur_single_help") : t("editor.paging.dur_help"), 30),
 			// A page of three or four tones gives the extra tones their own lengths (pager.h version 3): empty is tone
 			// B's, which is what a record without them means
 			tones >= 3 ? lenField("cLen", t("editor.paging.dur_3rd"), t("editor.paging.dur_cd_help"), 0) : null,

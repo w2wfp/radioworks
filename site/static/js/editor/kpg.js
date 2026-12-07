@@ -39,6 +39,8 @@ function spacingText(c) {
 	if (c.kind === 2) return "12.5";
 	return (c.bw ?? 12.5) === 25 ? "25 (Wide)" : "12.5 (Narrow)";
 }
+// The group contact a talkgroup personality calls, or null (every call, or none set)
+const tgOf = (c) => (c.contact && typeof c.contact === "object" ? c.contact : null);
 const hex3 = (v) => (v ?? 0).toString(16).toUpperCase().padStart(3, "0");
 // A trunked system's system, when it is still in the codeplug
 const trunkOf = (m, s) => (LINKED[s?.proto] && s.trunk && s.trunk.type === LINKED[s.proto].type && (m.systems ?? []).includes(s.trunk) ? s.trunk : null);
