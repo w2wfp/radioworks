@@ -166,12 +166,29 @@ keying.
 | No audio: FD6818 0x47 (0x0140 gives FM audio), then the speaker source switch (GPIO 0x2F high) | AM audio route (A2) |
 | A strong and a weak station; a generator at -100 dBm with `rssi` on the link | AM AGC and filter (A3), the AM squelch offset (A4) |
 | PTT on an air channel and on a split channel with TX in 108-137 MHz | deny screen, red LED off, nothing on the SDR |
-| The RDA5807M chip ID (0x58xx at 0x11) on PTA25 / PTA26 | it is there, the SDA pull-up (B1, B3) |
+| The RDA5807M chip ID (0x58xx at 0x11) on PTA25 / PTA26: Diagnostics, hold **1** (below) | it is there, the SDA pull-up (B1, B3) |
 | A strong local station with each reference clock setting; with and without the headset | reference clock (B2), audio path (B4), antenna (B5) |
 | The VFO on 100.1 MHz, then a local station: `bcast=1`, `bcast_fault=0`, the signal meter moves; the knob steps 200 kHz on the odd tenths | the tuner glue, the squelch threshold |
 | The same on a radio whose tuner doesn't answer: `bcast=0`, `bcast_fault=1`, the station heard on the channel receiver and the meter moving | the fallback to the channel receiver (`radio_sm.c`, `bcast_tune`): until a station is heard there, only this radio's chip can say whether 65-108 MHz reaches it at all |
 
-## 12. GPS
+### 11.1 The broadcast tuner's bench check (W2WFP 1.9.13)
+
+On Tools > Diagnostics the first two lines are the tuner's (`dm32_diag_key`, `board.diag_key`). Nothing touches the
+tuner until a digit is held there, and nothing of it is saved: a power cycle is always back to normal. Nothing transmits.
+
+| Hold | Does | Line |
+|---|---|---|
+| **1** | read only probe on three pin pairs: A SDA PTA25 / SCL PTA26 (the pin map), B swapped, C SDA PTA6 / SCL PTA5 (I2C0, taken as GPIO for the probe and given back). A recovery clock train, the chip ID register at 0x11, an address check at 0x10; both pins inputs again after | `fm A:.. B:.. C:..`: the ID (5804 is an RDA5807M), `?xxxx` another ID, `seq` only 0x10 answered, `sda` SDA low with the bus idle, `no` nothing answered |
+| **2** | the first pair that found the chip: powered up at 87.5 MHz, a seek up, muted (32.768 kHz crystal clock assumed, B2) | `fm A 101.1 r45 S st`: the frequency, RSSI, `S` a station, `st` stereo, `seek` still seeking. `(no chip)`: hold 1 found none |
+| **3** | the next station up | as above |
+| **4** | the tuner's audio on / off: un-muted at 12 of 15, the speaker amplifier on (B4: whether it reaches the speaker that way) | `au` while on |
+| **0** | powered off, both pins inputs (and I2C0 given back) | `fm off` |
+
+What each answer settles: an ID on A confirms the pin map (B1); on B the map's pins are swapped; on C the tuner
+shares the authenticator's bus. `no` on all three: not on these pins, or powered by a line nobody knows (an enable pin).
+Stations found with `S` but no sound on hold 4: the audio path (B4). No station anywhere but a strong local one: the
+reference clock (B2).
+
 
 No fix needed: the module talks from about 1 s after power-up, indoors too.
 

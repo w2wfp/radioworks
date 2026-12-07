@@ -1726,6 +1726,10 @@ bool ui_diag_key(const input_event_t *ev)
 	}
 	if (ev->action == ACT_BACK || ev->action == ACT_SELECT)
 		return false;
+	// A held digit: the board's bench checks (board.diag_key), before the digits' own use below
+	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 && ev->gesture == GESTURE_LONG && board.diag_key != NULL &&
+	    board.diag_key((uint8_t)(ev->action - ACT_DIGIT_0)))
+		return true;
 	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 && !view->vfo)
 		return false;	// no Find from here
 	return ui_home_key(ev);	// channel, VFO digits and side keys still work underneath (bench checks)

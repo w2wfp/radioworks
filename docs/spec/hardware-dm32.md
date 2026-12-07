@@ -1104,7 +1104,8 @@ FD6818 receiving there is not cleared either. The band stays in `boards/dm32/boa
 at its 25 kHz filter (airband-and-broadcast.md 4.3), which is narrower than a station's 150 kHz or so: the audio
 sounds rough. Only the FM radio tunes it, and never saves it (w2wfp.md 47), so no start is there. The crash summary
 from a radio that crashes there names the address and task, and is what settles the cause. Good broadcast audio needs
-the second receiver brought up (B1-B5 above, checked on a radio).
+the second receiver brought up (B1-B5 above, checked on a radio): the bench check in
+[dm32-bringup.md](../testing/dm32-bringup.md) 11.1 (Diagnostics, hold 1) answers B1 and B3 read only.
 
 **Where the gain loop settles.** Measured on a DM-32UV (rf A): a steady AM carrier from the SDR bench at four levels
 10 dB apart (30 dB in all) (on a 2 m frequency, which a bench build received as AM: same set-up and VHF path), 0x67 read over the

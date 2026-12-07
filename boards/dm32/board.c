@@ -121,6 +121,9 @@ const board_t board = {
 #if CONFIG_DIAG
 	.diag_line = dm32_diag_line,
 	.diag_reset = dm32_diag_reset,
+#if CONFIG_BCAST_FM
+	.diag_key = dm32_diag_key,
+#endif
 #endif
 #if CONFIG_DEBUGLINK
 	.view_line = dm32_view_line,
