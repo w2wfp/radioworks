@@ -11187,20 +11187,83 @@ static bool pager_codes_of(uint16_t ch, uint8_t *idxs, uint8_t *cnt)
 	return true;
 }
 
+#if CONFIG_P25_TRUNK
+// The zone's (and its scan list's) P25 trunked channel of this system on talk group tg, 0 none. Skipped channels count:
+// a group the channel's RX list hears is still that channel's
+typedef struct {
+	uint8_t system;
+	uint16_t tg, num;
+} pager_tg_find_t;
+
+static bool pager_tg_match(void *ctx, uint16_t num)
+{
+	pager_tg_find_t *f = ctx;
+	channel_t ch;
+	contact_t c;
+	uint16_t talk;
+	if (num == 0 || !channel_read(num, &ch) || ch.kind != CODEPLUG_KIND_P25_TRUNK || ch.system != f->system ||
+	    (talk = codeplug_channel_talk_contact(&ch)) == 0 || !codeplug_contact(talk, &c) || c.type == CONTACT_PRIVATE ||
+	    c.id != f->tg) {
+		return true;
+	}
+	f->num = num;
+	return false;
+}
+
+// The channel whose pagers listen (paging.md 2.3). A trunked channel plays more than its own talk group: its RX group
+// list's, every call, and a talk group scan's. A call on another group is that group's channel's audio, so it is
+// decoded with that channel's pagers, or none when no channel of the zone is on it: a page sent to another department's
+// talk group never opens this channel's pager. Between calls, and on any other channel, the channel itself
+static uint16_t pager_channel(radio_sm_t *sm)
+{
+	uint16_t n = sm->view.channel_number;
+	if (n == 0 || sm->view.ch.kind != CODEPLUG_KIND_P25_TRUNK || !radio_p25_trunked() ||
+	    sm->view.p25.trunk != RADIO_P25_TRUNK_VOICE) {
+		return n;
+	}
+	radio_p25_trunk_view_t tv;
+	radio_p25_trunk_view(&tv);
+	if (!tv.on || tv.v.unit_call || tv.v.tg == 0) {
+		return n;
+	}
+	if (tv.v.tg == radio_p25_trunk_group()) {
+		return n;
+	}
+	pager_tg_find_t f = { .system = sm->view.ch.system, .tg = tv.v.tg };
+	if (pager_tg_match(&f, n)) {
+		for (uint16_t i = 0; i < sm->zone.count && f.num == 0; i++) {
+			(void)pager_tg_match(&f, sm->zone.channels[i]);
+		}
+#if CONFIG_SCAN
+		if (f.num == 0) {
+			tscan_walk(sm, pager_tg_match, &f);
+		}
+#endif
+	}
+	return f.num;
+}
+#endif
+
 static void pager_load(radio_sm_t *sm)
 {
-	static uint16_t ch_seen;
+	static uint16_t ch_seen, pg_seen;
 	static uint8_t serial_seen = 0xFF;
 	// The channel's codes, decoded: a change of channel or of the settings area, not the poll's stack
 	static pager_cfg_t cfgs[PAGER_CODES_MAX];
 	uint8_t serial = codeplug_kv_serial();
-	uint16_t n = sm->view.channel_number;	// 0 in VFO
+	uint16_t real = sm->view.channel_number;	// 0 in VFO
+#if CONFIG_P25_TRUNK
+	uint16_t n = pager_channel(sm);
+#else
+	uint16_t n = real;
+#endif
 	if (sm->safe_start) {
 		// A crash that repeated: no decoders at all, so a page's settings cannot be what keeps the radio from starting
 		static bool off_said;
 		if (!off_said) {
 			off_said = true;
-			ch_seen = n;
+			ch_seen = real;
+			pg_seen = n;
 			serial_seen = serial;
 			pager_ch_loaded = n;
 			pager_idx_loaded = 0;
@@ -11209,18 +11272,20 @@ static void pager_load(radio_sm_t *sm)
 		}
 		return;
 	}
-	if (n == ch_seen && serial == serial_seen) {
-		return;
+	if (real == ch_seen && serial == serial_seen && (n == pg_seen || pager_alert_active())) {
+		return;	// an alert up keeps its codes: loading another group's would end it (paging.md 5)
 	}
-	if (n != ch_seen) {
-		pager_alert_dismiss();	// the radio leaving the channel ends the alert with it (paging.md 5)
+	if (real != ch_seen) {
+		pager_alert_dismiss();	// the radio leaving the channel ends the alert with it (paging.md 5); a trunked
+					// call on another talk group does not
 	}
 	// The channel the load asked about, before the read: a decoder that is off because the read failed says which
 	// channel it was asked for, not 0, so a Diagnostics line can tell "the settings read failed" from "VFO" (c0)
 	pager_ch_loaded = n;
 	pager_idx_loaded = 0;
-	if (n == 0) {				// VFO: no channel, so no pager
-		ch_seen = n;
+	if (n == 0) {				// VFO, or a trunked call on a group no channel is on: no pager
+		ch_seen = real;
+		pg_seen = n;
 		serial_seen = serial;
 		pager_ch_loaded = 0;
 		pager_use(NULL, 0);
@@ -11235,7 +11300,8 @@ static void pager_load(radio_sm_t *sm)
 		pager_use(NULL, 0);
 		return;
 	}
-	ch_seen = n;
+	ch_seen = real;
+	pg_seen = n;
 	serial_seen = serial;
 	uint8_t rec[PAGER_REC_LEN];
 	beep_seg_t snd[PAGER_ALERT_TONES];

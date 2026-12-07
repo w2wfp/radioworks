@@ -611,8 +611,20 @@ static int16_t kv_cmode = -1;	// W2WFP: byte 0 of the contacts' modes (w2wfp.md 
 static int16_t kv_csys3 = -1;	// W2WFP: contact 3's trunked system (w2wfp.md 28), -1 the key absent
 static int16_t kv_tsauto_len = -1;	// W2WFP Auto timeslot (w2wfp.md 39): the key's bytes, -1 absent
 static uint8_t kv_tsauto[8];
+static int16_t kv_pmap_len = -1;	// W2WFP: CODEPLUG_KEY_W2_PAGER_CH, a channel's pager (paging.md 3.1); -1 absent
+static uint8_t kv_pmap[8];
 int codeplug_kv_get_at(uint16_t key, uint16_t offset, void *buf, uint16_t max)
 {
+	if (key == CODEPLUG_KEY_W2_PAGER_CH) {
+		if (kv_pmap_len < 0) {
+			return -1;
+		}
+		if (offset >= (uint16_t)kv_pmap_len || max == 0) {
+			return 0;
+		}
+		*(uint8_t *)buf = kv_pmap[offset];
+		return kv_pmap_len - offset;	// the value's length from the offset, as codeplug_kv_get_at answers
+	}
 	if (key == CODEPLUG_KEY_W2_TS_AUTO) {
 		if (kv_tsauto_len < 0) {
 			return -1;
@@ -8481,6 +8493,7 @@ static void test_p25_trunk(void)
 // W2WFP (w2wfp.md 26): talk groups beyond the channel's own on a trunked channel. Its RX group list's are followed;
 // Scan adds the talk groups of the zone's channels of the same system, the radio holding the control channel
 static const char *p25t_title;	// W2WFP (w2wfp.md 32): when set, the heard group's scan channel the view names
+static int p25t_pager = -1;	// paging.md 2.4: when set, the channel whose pagers listen to the call
 
 static void p25t_call(uint16_t tg, bool want_followed)
 {
@@ -8495,6 +8508,11 @@ static void p25t_call(uint16_t tg, bool want_followed)
 		CHECK(hw.rx_hz == TS_VOICE && v->trunk == RADIO_P25_TRUNK_VOICE && v->dst == tg);
 		if (p25t_title != NULL)
 			CHECK(sm.view.air_dst_id == tg && strcmp(sm.view.air_dst_chan, p25t_title) == 0);
+		if (p25t_pager >= 0) {
+			uint16_t pch = 0xFFFF;
+			radio_sm_pager_loaded(&pch, NULL);
+			CHECK(pch == (uint16_t)p25t_pager);
+		}
 	} else {
 		CHECK(hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL);
 	}
@@ -8534,17 +8552,32 @@ static void test_p25_trunk_scan(void)
 	run(1500);
 	CHECK(radio_p25_trunked() && sm.view.p25.trunk == RADIO_P25_TRUNK_CONTROL);
 
+	// paging.md 2.4: channel 3 pages with pager 1, channel 5 (talk group 9) with pager 2. A call's audio is decoded
+	// with the pagers of the channel on its talk group, never with the channel the radio sits on
+	static const uint8_t pmap[8] = { 0, 0, 1, 0, 2, 0, 0, 0 };
+	memcpy(kv_pmap, pmap, sizeof pmap);
+	kv_pmap_len = sizeof pmap;
+	kv_serial++;
+	run(100);
+	uint16_t pch = 0;
+	radio_sm_pager_loaded(&pch, NULL);
+	CHECK(pch == 3);
+	p25t_pager = 3;
 	// Not scanning: talk group 9 (another channel's) isn't followed, the channel's own is
 	p25t_call(9, false);
 	p25t_call(201, true);
+	radio_sm_pager_loaded(&pch, NULL);
+	CHECK(pch == 3);		// between calls, the channel's own
 	// Scan: the radio stays on the control channel and follows talk group 9 too
 	req(RREQ_SCAN, RSCAN_ZONE);
 	CHECK(sm.tscan && sm.view.scan == SCAN_ZONE && sm.view.scan_phase == SCAN_PH_HOLD && hw.rx_hz == TS_CC1);
 	run(200);
 	CHECK(sm.tscan && sm.view.channel_number == 3);
 	p25t_title = "P25T TG9";	// W2WFP (w2wfp.md 32): titled as the scan's channel of the group heard
+	p25t_pager = 5;			// ... and paged with that channel's pager, not channel 3's
 	p25t_call(9, true);
 	p25t_title = "";		// ... the channel the scan runs on: its own title
+	p25t_pager = 3;
 	p25t_call(201, true);
 	p25t_title = NULL;
 	p25t_call(300, false);		// a talk group no channel of the zone has
@@ -8563,8 +8596,12 @@ static void test_p25_trunk_scan(void)
 	chans[3].listen_list = 1;
 	req(RREQ_ZONE_POS, 2);
 	run(1500);
+	p25t_pager = 5;			// ... its audio is channel 5's to page on
 	p25t_call(9, true);
+	p25t_pager = -1;
 	chans[3].listen_list = 0;
+	kv_pmap_len = -1;
+	kv_serial++;
 	req(RREQ_ZONE_POS, 0);
 	far_stop();
 	site.on = false;

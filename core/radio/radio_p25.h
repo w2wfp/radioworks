@@ -150,6 +150,7 @@ bool radio_p25_running(void);
 #define RADIO_P25_TRUNK_GROUPS	64u
 void radio_p25_trunk_scan(const uint16_t *ids, uint8_t n);
 bool radio_p25_trunked(void);
+uint16_t radio_p25_trunk_group(void);	// the trunked channel's own talk group, 0 none
 void radio_p25_retuned(void);
 // The settings or the channel's parameters changed: the engine takes them (not while transmitting)
 void radio_p25_apply(const channel_t *ch, uint16_t number, uint32_t own_id);
