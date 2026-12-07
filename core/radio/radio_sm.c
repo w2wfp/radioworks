@@ -788,7 +788,13 @@ static bool bcast_listening(const radio_sm_t *sm)
 		return false;
 	}
 #endif
-	return own_rx && sm->view.bcast && !sm->view.bcast_fault;
+	if (!own_rx || sm->view.am) {
+		return false;
+	}
+	// The broadcast receiver, or the band on the channel receiver (no broadcast receiver, or it didn't answer: 4.3). A
+	// station is wideband FM, which the channel receiver's noise squelch reads as noise (its deviation is several times
+	// the filter's): its squelch would never open, and the band played nothing. A station plays whatever the squelch
+	return (sm->view.bcast && !sm->view.bcast_fault) || (!sm->view.bcast && radio_bcast_band(sm->view.ch.rx_hz));
 #else
 	(void)sm;
 	return false;
@@ -969,6 +975,11 @@ static void outputs(radio_sm_t *sm)
 	bool fm = sm->view.ch.mode == RADIO_MODE_FM && !sm->hotspot && !parked(&sm->view.ch);
 	bool open = !tx && fm && (sm->view.monitor || sm->view.state == RS_RX || (sm->view.state == RS_TX_DENIED && sm->deny_rx));
 	bool green = open;
+#if CONFIG_BCAST_FM
+	if (bcast_listening(sm)) {
+		green = false;	// a station isn't a call (airband-and-broadcast.md 4.3)
+	}
+#endif
 #if CONFIG_P25
 	if (sm->view.ch.mode == RADIO_MODE_P25 && !tx && sm->view.state == RS_RX &&
 	    (sm->view.p25.flags & RADIO_P25_PLAYED) != 0) {
@@ -11197,6 +11208,7 @@ static void page_start(radio_sm_t *sm, uint32_t a, uint32_t b, uint32_t now_ms)
 	}
 	page_a_last = n > 0 ? tones[0].hz : 0;
 	page_b_last = n > 1 ? tones[1].hz : 0;
+	sm->page_side_n = 0;	// a new page: the last one's sidetone is over or not wanted
 	// The lead-in silence and the gap the Paging tab sets (keys 0x8049 and 0x8048), as the encode section of a Kenwood's
 	// page has them (paging.md 3): silence first, then a tone, the gap, the next tone
 	sm->page_n = 0;
@@ -11347,15 +11359,9 @@ static void page_poll(radio_sm_t *sm, uint32_t now_ms)
 		}
 	}
 	tx_tone(0);
-	// The sidetone (key 0x804A): the page itself through the speaker, so the operator hears what went out while the
-	// transmitter is still up. It follows the tones as the PTT's own sidetone does
-#if CONFIG_BEEP
-	if (sm->page_sidetone) {
-		beep_seg_t seg[PAGER_STEPS_MAX];
-		memcpy(seg, sm->page_seg, (unsigned)sm->page_n * sizeof seg[0]);
-		beep_play_custom(seg, sm->page_n, beep_level_now(sm), beep_shared_now());
-	}
-#endif
+	// The sidetone (key 0x804A): the page through the speaker once the carrier is down (page_side_play). Not while
+	// keyed: a board may close its speaker path while it transmits (the DM-32 does), and the tones would be lost
+	sm->page_side_n = sm->page_sidetone != 0 ? sm->page_n : 0u;	// page_n goes with the carrier (fm_tx_end)
 	sm->page_on = false;
 	if (sm->page_keyed) {
 		sm->page_keyed = false;
@@ -11364,8 +11370,31 @@ static void page_poll(radio_sm_t *sm, uint32_t now_ms)
 	changed(sm);
 }
 
+// The page's sidetone, due since its last tone, once the radio is back to receive (the MDC release tone waits the same
+// way): its tones and the gap between them, without the lead-in's silence, which only kept the far receiver's mute
+static void page_side_play(radio_sm_t *sm)
+{
+	if (sm->page_side_n == 0 || sm->page_on || sm->view.state == RS_TX) {
+		return;
+	}
+	uint8_t end = sm->page_side_n;
+	sm->page_side_n = 0;
+#if CONFIG_BEEP
+	uint8_t first = 0;
+	while (first < end && sm->page_seg[first].hz == 0) {
+		first++;
+	}
+	if (first < end) {
+		beep_seg_t seg[PAGER_STEPS_MAX];
+		uint8_t n = (uint8_t)(end - first);
+		memcpy(seg, &sm->page_seg[first], (unsigned)n * sizeof seg[0]);
+		beep_play_custom(seg, n, beep_level_now(sm), beep_shared_now());
+	}
+#endif
+}
+
 // Every poll: the load above, the decoder's match (which starts the two minute alert and plays the operator's sound),
-// and the page we are sending
+// the page we are sending and its sidetone
 static void pager_tick(radio_sm_t *sm, uint32_t now_ms)
 {
 	pager_load(sm);
@@ -11379,6 +11408,7 @@ static void pager_tick(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	}
 	page_poll(sm, now_ms);
+	page_side_play(sm);
 }
 #endif	// CONFIG_PAGER
 

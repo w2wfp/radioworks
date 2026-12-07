@@ -481,6 +481,7 @@ typedef struct {
 	uint16_t page_gap_ms;		// the silence between its tones (key 0x8048; paging.md 3)
 	uint16_t page_delay_ms;		// the silence before the first (0x8049)
 	uint8_t page_sidetone;		// play the page through the speaker as it goes out (0x804A)
+	uint8_t page_side_n;		// the page went out: its page_seg steps, played as the sidetone once the carrier is down
 #endif
 #if CONFIG_SIG_TONES
 	uint8_t roger_n, roger_i;	// its steps and the one sounding

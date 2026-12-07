@@ -5141,6 +5141,41 @@ static void test_host_audio(void)
 	run(500);
 }
 
+#if CONFIG_PAGER
+// W2WFP (paging.md 6): a page's sidetone waits for the carrier to drop. A board may close its speaker path while it
+// transmits (the DM-32 does), so a sidetone played while keyed was never heard. It plays the tones and the gap, not the
+// lead-in's silence
+static void test_page_sidetone(void)
+{
+	beep_stats_t b0, b1;
+	start();
+	sm.page_sidetone = 1;	// the Paging tab's key (0x804A): this harness has no settings area
+	beep_get_stats(&b0);
+	req2(RREQ_PAGE, (int32_t)((1000u << 16) | 300u), (1500u << 16) | 300u);
+	run(50);
+	CHECK(sm.view.state == RS_TX && sm.page_on);
+	run(400);	// the lead-in and the first tone: still keyed, nothing on the speaker
+	beep_get_stats(&b1);
+	CHECK(sm.view.state == RS_TX && b1.played == b0.played);
+	for (int i = 0; i < 100 && (sm.page_on || sm.view.state == RS_TX); i++) {
+		beep_get_stats(&b1);
+		CHECK(b1.played == b0.played);	// never while keyed
+			run(20);
+	}
+	run(50);
+	beep_get_stats(&b1);
+	CHECK(sm.view.state != RS_TX && b1.played == b0.played + 1 && sm.page_side_n == 0);
+	// Off: no sidetone
+	start();
+	sm.page_sidetone = 0;
+	beep_get_stats(&b0);
+	req2(RREQ_PAGE, (int32_t)((1000u << 16) | 300u), (1500u << 16) | 300u);
+	run(2000);
+	beep_get_stats(&b1);
+	CHECK(sm.view.state != RS_TX && b1.played == b0.played);
+}
+#endif
+
 int main(void)
 {
 	test_scan_engine();
@@ -5148,6 +5183,9 @@ int main(void)
 	test_beep_module();
 	test_beep_sweep();
 	test_beep_custom();
+#if CONFIG_PAGER
+	test_page_sidetone();
+#endif
 	test_vibe_module();
 	test_zone_scan();
 	test_scan_list();

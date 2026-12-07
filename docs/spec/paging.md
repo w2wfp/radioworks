@@ -318,8 +318,10 @@ tone 1 for its length (tone A where the record has no pair of its own), the gap 
 the lead-in and the second tone alone for a group call. It is the same `beep_seg_t`
 chain the beep engine and the signaling tones use, so the transmit side needs no new generator, and a silent step is a
 keyed carrier without a tone. `radio_sm.c`'s `page_start` adds the lead-in and the gap from the settings, because they
-are the radio's and not the page's. With the page's **sidetone** on (0x804A) the same steps are played through the
-speaker as the last tone ends, so the operator hears what went out.
+are the radio's and not the page's. With the page's **sidetone** on (0x804A) the page's tones and gap (not the lead-in's
+silence) play through the speaker once the carrier is down and the radio is back to receive (`page_side_play`), so the
+operator hears what went out. Not while keyed: a board may close its speaker path while it transmits (the DM-32UV
+does), and a sidetone played then is lost (1.9.11 and before). Test: `radioFeaturesTest` test_page_sidetone.
 
 ## 7. The decoder
 

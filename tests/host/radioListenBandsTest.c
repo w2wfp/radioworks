@@ -584,6 +584,9 @@ static void test_bcast_dead(void)
 	CHECK(!sm.view.bcast && sm.view.bcast_fault && !bc.on && !bc.audio);
 	CHECK(hw.rx_calls == rx + 1 && hw.rx_hz == 101100000);	// the channel receiver, where it wasn't tried before
 	CHECK(sm.view.ch.mode == RADIO_MODE_FM);	// still an FM, receive-only band
+	// The station plays: its wideband FM reads as noise to the channel receiver's squelch (noise 120 here), which would
+	// never open. It is listened to, as on the broadcast receiver: RX, the speaker on, the LED off
+	CHECK(sm.view.state == RS_RX && hw.audio && (sm.view.leds & RADIO_LED_GREEN) == 0);
 	// Tried once, not on every tune: a receiver that didn't answer won't start answering
 	int pw = bc.power_calls;
 	req(RREQ_ZONE_POS, 7);	// the DMR channel at 99.900: FM here too, on the channel receiver
