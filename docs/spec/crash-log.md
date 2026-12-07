@@ -251,10 +251,11 @@ crash instead.
 
 ### 3.2 The crash on the start screen (W2WFP 1.9.13)
 
-A start whose record has no clean run since (bit 5 clear) draws the crash over the start screen's footer: "Restarted
-after a crash" (with "xN" for N in a row) and `crash_summary`'s line, cut to the width, and holds the screen 4 s instead
-of 1 (`ui.c` splash_crash, `ui_draw_splash_crash`). The footer below keeps the board and the version. A radio that keeps
-restarting shows why on every start, so a photo of it is the whole report, no menu needed. Gallery: `boot_crash`.
+A start whose record has no clean run since (bit 5 clear) draws a crash screen in place of the start screen: the
+product name, "Restarted after a crash" (with "xN" for N in a row), `crash_summary`'s line (in two at a space when it is
+too wide), and the board and version at the foot. It holds 4 s instead of 1 (`ui.c` splash_crash,
+`ui_draw_splash_crash`). Its own screen, so the owner's boot lines never sit under it on a small display. A radio that
+keeps restarting shows why on every start, so a photo of it is the whole report, no menu needed. Gallery: `boot_crash`.
 
 ## 4. The packed report
 

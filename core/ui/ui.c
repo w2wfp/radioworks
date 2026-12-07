@@ -108,14 +108,14 @@ void ui_get_status(ui_app_status_t *st)
 
 // W2WFP: a crash with no clean run since (a radio that keeps restarting): why, on the start screen, held longer so a
 // photo catches it (crash-log.md 3.2). Its own frame, not the UI task's for good
-static __attribute__((noinline)) uint32_t splash_crash(void)
+static __attribute__((noinline)) uint32_t splash_crash(const char *version)
 {
 #if CONFIG_CRASH_LOG
 	const crash_record_t *cr = crash_last();
 	if (cr != NULL && !(cr->flags & CRASH_F_RAN)) {
 		char what[64];
 		crash_summary(cr, what, sizeof what);
-		ui_draw_splash_crash(what, cr->count);
+		ui_draw_splash_crash(board.name, version, what, cr->count);
 		return SPLASH_CRASH_MS;
 	}
 #endif
@@ -136,8 +136,9 @@ static void ui_task(void *arg)
 		ui_w2_splash = ui_svc_w2_splash();	// W2WFP: the owner's start screen (w2wfp.md 5)
 		// the release name when this is one (v26.11), else the commit
 		gfx_frame_begin();
-		ui_draw_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
-		splash_ms = splash_crash();
+		const char *version = RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT;
+		ui_draw_splash(board.name, version, line1, line2);
+		splash_ms = splash_crash(version);
 		gfx_flush();
 	}
 	ui_app_init();

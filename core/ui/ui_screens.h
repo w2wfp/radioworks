@@ -262,9 +262,9 @@ bool ui_list_body_fits(const ui_state_t *s, const ui_list_t *l);
 
 // The boot screen: the mark, the name, the owner's two boot text lines (empty: left out), board and version
 void ui_draw_splash(const char *board_name, const char *version, const char *line1, const char *line2);
-// W2WFP (crash-log.md 3.2): the last crash on the start screen, over its footer, so a photo of a radio that keeps
-// restarting shows why without a menu. what: crash_summary's text; count: crashes in a row
-void ui_draw_splash_crash(const char *what, uint8_t count);
+// W2WFP (crash-log.md 3.2): the last crash in place of the start screen, so a photo of a radio that keeps restarting
+// shows why without a menu. what: crash_summary's text; count: crashes in a row
+void ui_draw_splash_crash(const char *board_name, const char *version, const char *what, uint8_t count);
 void ui_draw_home(const radio_view_t *v, const ui_state_t *s);
 #if CONFIG_DUAL_WATCH
 // Home while dual watch runs: both channels, each with its frequency, which one PTT uses (PTT) and which one a call is

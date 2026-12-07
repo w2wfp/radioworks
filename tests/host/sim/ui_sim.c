@@ -3904,7 +3904,7 @@ static bool run_token(char *t, char *err, size_t len)
 		ui_svc_boot_text(l1, l2);
 		ui_draw_splash(board.name, "a1b2c3d4", l1, l2);
 		if (arg != NULL && strcmp(arg, "crash") == 0)	// W2WFP: after a crash (ui.c, crash-log.md 3.2)
-			ui_draw_splash_crash("fault 3 at 0001A2B4 in radio", 4);
+			ui_draw_splash_crash(board.name, "a1b2c3d4", "fault 3 at 0001A2B4 in radio", 4);
 		return true;
 	}
 	if (strcmp(t, "offfailed") == 0) {	// the housekeeping task couldn't switch off (the knob holds the supply)

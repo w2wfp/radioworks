@@ -1080,28 +1080,75 @@ static bool draw_w2_logo(const char *board_name, const char *version, const char
 }
 #endif
 
-void ui_draw_splash_crash(const char *what, uint8_t count)
+// A line cut at its end until it fits w - 2, then centered at y
+static void crash_line(const font_t *f, int y, char *line, uint16_t color)
 {
+	int w = gfx_width();
+	size_t n = strlen(line);
+	while (n > 0 && gfx_text_width(f, line) > w - 2)
+		line[--n] = 0;
+	gfx_text(f, (w - gfx_text_width(f, line)) / 2, y, line, color);
+}
+
+void ui_draw_splash_crash(const char *board_name, const char *version, const char *what, uint8_t count)
+{
+	// Its own screen, not a note over the start screen: the owner's lines and the mark would sit under it on a small
+	// display. The product, the restart and its count, the summary in up to two lines, board and version at the foot
 	int w = gfx_width(), h = gfx_height();
 	const ui_layout_t *L = &ui_layout;
-	char head[40];
+	gfx_clear(ui_col.bg);
+	const char *word = W2_PRODUCT_SHORT;
+	const font_t *wf = gfx_text_width(L->medium, word) <= w - 4 && h >= 100 ? L->medium : L->small;
+	const font_t *bf = h >= 100 ? L->small : L->tiny;
+	char line[48];
 	sbuf_t b;
-	sb_init(&b, head, sizeof head);
+	sb_init(&b, line, sizeof line);
 	sb_str(&b, TR(SPLASH_BODY_CRASHED, "Restarted after a crash"));
 	if (count > 1) {
 		sb_str(&b, " x");
 		sb_u32(&b, count, 1);
 	}
-	// Two tiny lines over the footer (board and version), the summary cut in two where it doesn't fit
-	int y = h - 3 * L->tiny->h - 2;
-	gfx_fill(0, y - 1, w, 2 * L->tiny->h + 2, ui_col.bg);
-	gfx_text(L->tiny, (w - gfx_text_width(L->tiny, head)) / 2, y, head, ui_col.warn);
-	char line[48];
-	str_copy(line, sizeof line, what);
-	size_t n = strlen(line);
-	while (n > 0 && gfx_text_width(L->tiny, line) > w - 2)
-		line[--n] = 0;
-	gfx_text(L->tiny, (w - gfx_text_width(L->tiny, line)) / 2, y + L->tiny->h, line, ui_col.warn);
+	char head[48];
+	str_copy(head, sizeof head, line);
+	if (gfx_text_width(bf, head) > w - 2 && count > 1) {
+		// too wide with its count: the count on the summary's line instead of cut off
+		sb_init(&b, head, sizeof head);
+		sb_str(&b, TR(SPLASH_BODY_CRASHED, "Restarted after a crash"));
+	}
+	// The summary in two: split at the space nearest the middle when the whole doesn't fit
+	char s1[48], s2[48];
+	str_copy(s1, sizeof s1, what);
+	s2[0] = 0;
+	if (gfx_text_width(L->tiny, s1) > w - 2) {
+		size_t n = strlen(s1), cut = 0;
+		for (size_t k = 1; k < n; k++)
+			if (s1[k] == ' ' && (cut == 0 || (k > n / 2 ? k - n / 2 : n / 2 - k) < (cut > n / 2 ? cut - n / 2 : n / 2 - cut)))
+				cut = k;
+		if (cut != 0) {
+			str_copy(s2, sizeof s2, s1 + cut + 1);
+			s1[cut] = 0;
+		}
+	}
+	char foot[48];
+	sb_init(&b, foot, sizeof foot);
+	sb_str(&b, board_name);
+	sb_str(&b, " ");
+	sb_str(&b, version);
+	int gap = h >= 200 ? 8 : h >= 100 ? 4 : 1;
+	int stack = wf->h + gap + bf->h + gap + L->tiny->h * (s2[0] != 0 ? 2 : 1);
+	int foot_y = h - L->tiny->h;
+	int y = (foot_y - stack) / 2;
+	if (y < 0)
+		y = 0;
+	gfx_text(wf, (w - gfx_text_width(wf, word)) / 2, y, word, ui_col.fg);
+	y += wf->h + gap;
+	crash_line(bf, y, head, ui_col.warn);
+	y += bf->h + gap;
+	crash_line(L->tiny, y, s1, ui_col.fg);
+	y += L->tiny->h;
+	if (s2[0] != 0)
+		crash_line(L->tiny, y, s2, ui_col.fg);
+	crash_line(L->tiny, foot_y, foot, ui_col.dim);
 }
 
 void ui_draw_splash(const char *board_name, const char *version, const char *line1, const char *line2)
