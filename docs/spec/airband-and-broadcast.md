@@ -104,6 +104,10 @@ noise_sq tells them apart: on the bench it read 59 to 72 on empty channels and f
 
 ### 4.1 A second receiver, chosen by the frequency
 
+**W2WFP build:** the band is the FM radio's alone ([w2wfp.md](w2wfp.md) 47). A channel or the VFO doesn't tune it
+(`ch_band_ok`): the VFO refuses it and steps past it, a channel there is silent, and the FM radio's station is view.ch
+while it plays (`view.fmr`). What follows applies to that station.
+
 Broadcast FM is wideband FM (about 200 kHz) on a separate chip, so it is a separate receiver (`hal_bcast.h`,
 `board.bcast`, `CAP_BCAST_FM`), not a channel mode. As with the air band, nothing is stored: **an FM channel or the
 VFO tuned inside the broadcast receiver's range** (`board.bcast->lo_khz` to `hi_khz`, 65-108 MHz on the RDA5807M) plays

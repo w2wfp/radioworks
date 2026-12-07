@@ -166,6 +166,8 @@ as absent, and the radio keeps its own values (4). A channel tag absent that way
 | 0x8048 | Pager gap | uint | W2WFP build: the silence between a page's tones, ms, 0-2000; every page keys with it ([paging.md](paging.md) 3) | 0 | `CONFIG_PAGER` |
 | 0x8049 | Pager first tone delay | uint | the silence before a page's first tone, ms, 0-2000 | 0 | `CONFIG_PAGER` |
 | 0x804A | Pager sidetone | enum | the page played through the speaker as it goes out: 1 on, 0 or absent off | none | `CONFIG_BEEP` and `CONFIG_PAGER` |
+| 0x804C | FM radio presets | string | W2WFP build: the FM radio's presets, u16 LE each in 10 kHz units (9810 = 98.1 MHz), at most 20 ([w2wfp.md](w2wfp.md) 47). Written by the radio, never by the CPS | none (the radio) | `CONFIG_BCAST_FM` |
+| 0x804D | FM radio station | uint | W2WFP build: the FM radio's last station, 10 kHz units (u16 LE) | none (the radio) | `CONFIG_BCAST_FM` |
 | 0x8047 | MDC sidetone | enum | W2WFP build: a short beep after a release burst, 1 on, 0 or absent off ([mdc1200.md](mdc1200.md) 2) | none | `CONFIG_BEEP` and `CONFIG_FM` |
 | 0x803D | Channel MDC mode | string | W2WFP build: byte n - 1 is channel n's MDC-1200 mode: 0 off, 1 on PTT press, 2 on release, 3 both ([mdc1200.md](mdc1200.md) 3) | none | `CONFIG_FM` |
 | 0x803E | Channel MDC ID | string | W2WFP build, retired in v1.9.3: channel n's own MDC unit ID of earlier versions (two bytes each, u16 little endian) was replaced by the one radio-wide ID; read as absent, never written, dropped on a save ([mdc1200.md](mdc1200.md) 3) | none | `CONFIG_FM` |

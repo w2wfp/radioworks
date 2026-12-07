@@ -1322,17 +1322,58 @@ them out (hardware-dm32.md 8.7 has why the second receiver is not proven to be t
 
 | Part | What it does |
 |---|---|
-| The band | 65-108 MHz stays, on the channel receiver. After a crash with no clean run, a saved channel or VFO in it is passed over for the VFO, saved at once (`radio_sm_boot_crashed`, crash-log.md 3.1) |
+| The band | 65-108 MHz stays, on the channel receiver. In 1.9.10-1.9.11, after a crash with no clean run, a saved channel or VFO in it was passed over for the VFO; since 1.9.12 no channel or VFO tunes the band (47) |
 | The start | a saved VFO outside the bands is dropped (as before), and a saved **channel** outside them now starts the VFO instead, saved at once (`radio_sm_init`) |
 | Safe start key | the board's last side key (SK2 on the DM-32) held at power-on, PTT not held: a safe start whatever the crash record says (crash-log.md 3.1) |
 | Safe start | saves its VFO at once; on a build with no VFO it tunes the first channel |
 | Crash count | crashes stay in a row until a start runs 2 minutes; opening the Crash log no longer restarts the count. 2 in a row make a safe start |
 | `bcast_power` | returns with no broadcast receiver, whatever the flags say |
 
-Tests: `radioCoreTest` test_boot_guard, `radioListenBandsTest` test_bcast_after_crash, `crashTest`.
+Tests: `radioCoreTest` test_boot_guard, `crashTest`.
 
 Two-tone paging in the same update (paging.md 7): each tone measured over 40 of its cycles in three bins, so a page up
 to 2 % off frequency is heard (it had to be within about 0.2 %); and a channel with no entry in the pager map pages
 nobody, where it used to keep the last channel's decoders listening (the wrong-channel alerts in scan). The EZ
 Importer lists a system page's categories to pick (17.4); the Mac CPS is ad-hoc signed so it opens (guide 1).
 
+## 47. FM radio (1.9.12)
+
+From Will (2026-12-06): broadcast stations are a radio function reached from the menu, as on the radio's own firmware,
+not codeplug channels. Built with `CONFIG_BCAST_FM` on a board with `CAP_BCAST_FM`.
+
+### 47.1 The radio core
+
+| Item | Behavior |
+|---|---|
+| Requests | `RREQ_FMR` (arg: the station's Hz, 0 = end), `RREQ_FMR_STEP` (arg: +1 / -1). `radio_req_fmr`, `radio_req_fmr_step` |
+| The station | `view.fmr`; view.ch is an FM, 25 kHz, receive only channel "FM radio" at the station. The channel or VFO before it (`fmr_ch`, `fmr_vfo`, `fmr_base_mode`) comes back when it ends |
+| Where it plays | the broadcast receiver if the board has one (`board.bcast`), else the channel receiver at its widest filter (airband-and-broadcast.md 4.3). Listened to whatever the squelch (`bcast_listening`), LED off |
+| Starting | refused out of the band, while transmitting or in hotspot mode. A scan or dual watch ends where it started (FM only: the channel isn't watched) |
+| Ending | `RREQ_FMR` 0; PTT (it talks on the channel, `ptt_down`); any request that retunes (channel, zone, VFO, scan, dual watch, hotspot); a codeplug reload |
+| Steps | the broadcast step setting (airband-and-broadcast.md 4.4), wrapping in 87.5-108 MHz. A typed 65-87.5 MHz still plays |
+| Saving | never: `persist()` returns while `view.fmr`, so a start is never on a station |
+| Channels and the VFO | `ch_band_ok`: the band is no channel's or VFO's. The VFO refuses it (typed, copied) and steps past it (`band_wrap`); a saved one starts elsewhere (`boot_skips`); a channel there (an older codeplug's) is silent (`bcast_shut`) and refuses TX |
+
+### 47.2 The screens
+
+| Screen | Keys |
+|---|---|
+| `fmradio` (Menu, the last entry, `UI_FEAT_BCAST`) | Up / Down, the knob: a step. Digits then OK: a station (whole MHz up to three digits, else tenths: 98 = 98.0, 981 = 98.1, 1015 = 101.5). OK: the presets. Long OK: save the station. Back: digits cleared, else the end (`leave`). After PTT the station comes back |
+| `fmpresets` | Save this station, then the presets (up to 20). OK plays one; long OK removes it |
+
+The presets and the last station are on the radio, in the settings area: key 0x804C (u16 LE each, 10 kHz units) and
+0x804D (the last station, the same units), written by the radio (`ui_svc_fmradio.c`). The CPS never writes them; a
+write keeps them (kv.js `areaForWrite`).
+
+### 47.3 The CPS
+
+No broadcast channels. `RADIO_BANDS_HZ` leaves out 65-108 MHz, so the importers skip it; an RX frequency typed there is
+refused (`editor.err.bcast`); a codeplug decoded with channels there has them removed (`decode`, `bcastRemoved`) and the
+editor says so (`editor.bcast_removed`) and marks the codeplug changed, so the next write removes them from the radio.
+An import's go the same way (`change`).
+
+Tests: `radioListenBandsTest` (test_bcast_channel, test_bcast_dead, test_bcast_vfo), `aprsRadioTest`
+test_bcast_channel, `uiFlowTest` (W FM radio flows), `site/tests/w2wfp.test.mjs` and `editor.test.mjs`.
+
+The same update: the page's sidetone plays once the carrier is down (paging.md 6), and the settings area's continuation
+holds about 500 trunked talkgroups (codeplug-settings.md 2.4; 1.9.11).

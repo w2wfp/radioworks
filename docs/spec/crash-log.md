@@ -245,9 +245,9 @@ crash back), and keeps the pager bank and the Capacity Plus engine off until the
 power cut clears (3), so the first start after a flash is never safe by the count; the key is the rescue that needs
 no record.
 
-A start after **one** crash with no clean run (the record of any build, without bit 5) is not a safe start, but it
-passes a saved channel or VFO in the broadcast band (`radio_bcast_band`) over for the VFO, saved at once
-(`radio_sm_boot_crashed`). That band is where radios locked up before, so it gets no second try.
+In the W2WFP build no start is in the broadcast band, where radios locked up before: no channel or VFO tunes it,
+only the FM radio, which is never saved ([w2wfp.md](w2wfp.md) 47). 1.9.10-1.9.11 passed a saved one over after one
+crash instead.
 
 ## 4. The packed report
 

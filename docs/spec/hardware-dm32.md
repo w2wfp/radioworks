@@ -1097,13 +1097,14 @@ squelch does, and each level is 3 dB tighter; the factory rows are not read. The
 off back. The air band is an RX-only band of 108-137 MHz (`RADIO_AM_LO_HZ` to `RADIO_AM_HI_HZ`, overlapping the VHF
 transmit band's 136 MHz start; the core refuses to transmit there).
 
-**65-108 MHz plays on the FD6818, with an escape after a crash (W2WFP 1.9.10).** Radios tuned into an FM broadcast
+**65-108 MHz plays on the FD6818, from the FM radio alone (W2WFP 1.9.12).** Radios tuned into an FM broadcast
 station (1.9.7) locked up and started again into the station, forever. 1.9.8 stopped bringing up the RDA5807M
 (`board.bcast` NULL, nothing drives PTA25 / PTA26); whether the loop went on after it is not confirmed, so the
 FD6818 receiving there is not cleared either. The band stays in `boards/dm32/board.c`'s table, received on the FD6818
-(airband-and-broadcast.md 4.3). A start whose last start crashed and never ran 2 minutes (crash-log.md 3.1) passes a
-saved channel or VFO in the band over and starts on the VFO, saved at once; one crash is enough. The crash summary
-from such a radio names the address and task, and is what settles the cause.
+at its 25 kHz filter (airband-and-broadcast.md 4.3), which is narrower than a station's 150 kHz or so: the audio
+sounds rough. Only the FM radio tunes it, and never saves it (w2wfp.md 47), so no start is there. The crash summary
+from a radio that crashes there names the address and task, and is what settles the cause. Good broadcast audio needs
+the second receiver brought up (B1-B5 above, checked on a radio).
 
 **Where the gain loop settles.** Measured on a DM-32UV (rf A): a steady AM carrier from the SDR bench at four levels
 10 dB apart (30 dB in all) (on a 2 m frequency, which a bench build received as AM: same set-up and VHF path), 0x67 read over the
