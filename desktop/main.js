@@ -5,7 +5,7 @@
 // The site the build made (site/build.py) is in app/ and is served on 127.0.0.1 only: localhost is a secure context,
 // so Web Serial works, and nothing is reachable from the network. Pages from anywhere else open in the browser.
 "use strict";
-const { app, BrowserWindow, Menu, dialog, shell, session } = require("electron");
+const { app, BrowserWindow, Menu, dialog, shell, session, net } = require("electron");
 const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -29,10 +29,47 @@ const TYPES = {
 	".webmanifest": "application/manifest+json", ".xml": "application/xml",
 };
 
+// The satellite page's AMSAT bulletin (tletool.js): the site's own server fetches it for the page (site/build.py
+// --serve), because AMSAT's server doesn't let a page from another origin read it. Without this route the program
+// answered 404 and the page's Push and Create buttons stayed greyed out. Through Electron's net, so the system's proxy
+// settings apply; capped at 1 MB and 20 s, as the site's server is
+const AMSAT_TLE = "https://www.amsat.org/tle/daily-bulletin.txt";
+const TLE_MAX = 1000000;
+let tleCache = null;	// { at, body }: an hour, as the site's Cache-Control says
+async function amsatTle(res) {
+	try {
+		if (tleCache === null || Date.now() - tleCache.at > 3600 * 1000) {
+			const ctl = new AbortController();
+			const timer = setTimeout(() => ctl.abort(), 20000);
+			let body;
+			try {
+				const r = await net.fetch(AMSAT_TLE, { headers: { Accept: "text/plain", "User-Agent": "W2WFP RadioWorks CPS TLE updater" },
+					signal: ctl.signal });
+				if (!r.ok) throw new Error(`AMSAT answered ${r.status}`);
+				body = Buffer.from(await r.arrayBuffer());
+			} finally {
+				clearTimeout(timer);
+			}
+			if (body.length > TLE_MAX) {
+				res.writeHead(502, { "Content-Type": TYPES[".txt"] }).end("AMSAT bulletin exceeds the size limit");
+				return;
+			}
+			tleCache = { at: Date.now(), body };
+		}
+		res.writeHead(200, { "Content-Type": TYPES[".txt"], "Cache-Control": "no-store" }).end(tleCache.body);
+	} catch {
+		res.writeHead(502, { "Content-Type": TYPES[".txt"] }).end("AMSAT bulletin is temporarily unavailable");
+	}
+}
+
 // The site on 127.0.0.1, a free port: resolves to its origin
 function serve() {
 	const server = http.createServer((req, res) => {
 		let rel = decodeURIComponent(new URL(req.url, "http://x").pathname);
+		if (rel === "/api/amsat-tle") {
+			amsatTle(res);
+			return;
+		}
 		let file = path.normalize(path.join(ROOT, rel));
 		if (!file.startsWith(ROOT)) {
 			res.writeHead(403).end();
