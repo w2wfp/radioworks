@@ -200,6 +200,12 @@ No fix needed: the module talks from about 1 s after power-up, indoors too.
 | Indoors | a fix is possible but not reliable: one run had a fix within about 1 minute, another none for more than 5 minutes | move outdoors before suspecting the firmware |
 | Bad count rising steadily | near 0 | UART errors: the divisor (547 at 84 MHz APB) or noise on the line |
 
+
+**Result (2026-12-07, W2WFP 1.9.14):** hold 1 read `fm A:5804 B:no C:no`: the RDA5807M on PTA25 SDA / PTA26 SCL. Hold 2
+and 3 tuned and seeked (`fm A 88.7 r44 S st`), and hold 4 played the station clean on the speaker. B1, B2 and B4 are
+answered (hardware-dm32.md 8.7); 1.9.15 sets `board.bcast` and the FM radio plays on the chip. The check stays on the
+page: with the FM radio open it shares the chip, so use it with the FM radio closed.
+
 ## 13. APRS
 
 The HR_C7000 copies its FM receive audio to the CPU (`modem-hrc7000.md` 8.5). APRS listens on the APRS frequency

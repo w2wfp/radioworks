@@ -478,7 +478,7 @@ ground. Whether F1/F2 are routed anywhere on the DM-32UV board is unknown (3.11)
 | 0x14 / 0x15 / 0x16 | PTA20 / 21 / 22 | Data flash SCLK / MOSI / MISO (SPI0 master) | — | IO_DIPLEX1 bits 8:3 = 0 |
 | 0x17 | PTA23 | SPI1 CSN0 | — | unused |
 | 0x18 | PTA24 | FD6818 chip select | out | low = selected |
-| 0x19 / 0x1A | PTA25 / 26 | RDA5807M broadcast FM receiver SDIO / SCLK | — | not used by any firmware seen |
+| 0x19 / 0x1A | PTA25 / 26 | RDA5807M broadcast FM receiver SDIO / SCLK | — | not used by any firmware seen; found there on the bench (chip ID 0x5804, W2WFP 1.9.15) |
 | 0x20 | PTB0 | Green LED | out | high = on; color checked on a radio at bring-up (measured) |
 | 0x21 | PTB1 | Red LED | out | high = on; color checked on a radio at bring-up (measured) |
 | 0x22 | PTB2 | VHF LNA / RX supply (R5_V) | out | high = on |
@@ -1052,10 +1052,10 @@ audio fed into the C7000's audio path. Bring-up check 11 decides between them.
 | A2 | Which speaker source (0x2F level) carries FD6818 AF? | answered: 0x2F = 1 (measured, FM receive) |
 | A3 | AM filter bandwidth (0x43) and AGC (0x13) for AM | the radio's own set-up (below) gives them; 11 checks a strong and a weak station with it. Open: what 0x4A and the fields of 0x13 are, and the gain loop's tick |
 | A4 | The 0x67 reading in AM on an empty channel and on a carrier, with the AM set-up (the squelch's scale) | 11: signal generator at -100 and -60 dBm, read 0x67, 0x13 and `rssi` on the debug link |
-| B1 | Is the RDA5807M really at PTA25 / PTA26, and does it answer at 0x11? | 11: chip ID 0x58xx over the debug link probe. One user's radio at 1.8.8: silent in 88-108 MHz on both a channel and the VFO, the signal meter dead, which is what a tuner that never answers looks like. The core now falls back to the channel receiver there (`bcast_tune`, `view.bcast_fault`), so the band is heard on the FD6818 if that chip reaches it (its band table's top row covers 74 MHz up) |
-| B2 | Its reference clock (32.768 kHz crystal or a clock signal; 0x02 CLK_MODE, RCLK_DIRECT) | 11: tune a known station with each setting |
+| B1 | Is the RDA5807M really at PTA25 / PTA26, and does it answer at 0x11? | answered: yes. The bench check (bring-up 11.1, 2026-12-07) read ID 0x5804 on PTA25 SDA / PTA26 SCL, nothing on the swapped pair or I2C0; it tuned 88.7 MHz at RSSI 44, stereo, and seeked |
+| B2 | Its reference clock (32.768 kHz crystal or a clock signal; 0x02 CLK_MODE, RCLK_DIRECT) | answered: the driver's default setting tunes stations on frequency (88.7 MHz, `S`, stereo) |
 | B3 | Pull-up on SDA (or the pin's own pull) | 11: the chip ID read fails without one |
-| B4 | Where its audio goes (into the amplifier directly, through 0x2F, or into the codec) and whether its supply is switched by a GPIO | 11: listen with each speaker path set |
+| B4 | Where its audio goes (into the amplifier directly, through 0x2F, or into the codec) and whether its supply is switched by a GPIO | answered: the speaker plays it with the chip un-muted and the amplifier on (`dm32_bcast_audio`, AMP_BCAST); its supply is always on (no enable line needed). 1.9.15 sets `board.bcast` again and the FM radio screen plays on it |
 | B5 | Antenna for broadcast (the main antenna through the VHF path, or the headset cable) | 11: compare stations with and without a headset |
 
 #### The radio's own air band set-up
