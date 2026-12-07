@@ -440,6 +440,40 @@ static void test_heard(void)
 	CHECK(!pager_rx_take(&r));
 }
 
+// A page through a vocoder (paging.md 2.1): P25's IMBE and DMR's AMBE rebuild a tone from harmonics of the pitch they
+// send, so it lands a few percent off from one 20 ms frame to the next and is in its bin only part of the time (a
+// Syracuse airport page heard over P25 Phase 1 measured 1754 Hz +-4 %). Heard, as a page from the console was not
+static void test_vocoded(void)
+{
+	static const double wander[8] = { 0.0, 0.035, -0.04, 0.005, -0.03, 0.04, -0.008, 0.03 };
+	pager_rx_t r;
+	pager_cfg_t c;
+	memset(&c, 0, sizeof c);
+	c.kind = PAGER_TWO_TONE;
+	c.a_hz10 = 7902;
+	c.b_hz10 = 17546;
+	CHECK(pager_resolve(&c));
+	pager_rx_start(&r, &c, FS);
+	double ph = 0.0;
+	int16_t buf[BLOCK];
+	unsigned k = 0;
+	for (unsigned ms = 0; ms < 4000; ms += 20, k++) {
+		double hz = (ms < 1000 ? c.a_hz10 : c.b_hz10) / 10.0;
+		gen_tone(buf, BLOCK, hz * (1.0 + wander[k % 8]), &ph, 12000.0);
+		pager_rx_feed(&r, buf, BLOCK);
+	}
+	CHECK(pager_rx_take(&r));
+	// ... and a wandering tone 6 % off tone B still isn't it
+	pager_rx_start(&r, &c, FS);
+	k = 0;
+	for (unsigned ms = 0; ms < 4000; ms += 20, k++) {
+		double hz = (ms < 1000 ? c.a_hz10 : c.b_hz10 * 1.06) / 10.0;
+		gen_tone(buf, BLOCK, hz * (1.0 + wander[k % 8]), &ph, 12000.0);
+		pager_rx_feed(&r, buf, BLOCK);
+	}
+	CHECK(!pager_rx_take(&r));
+}
+
 // The same tones the other way round, a wrong B, an A cut short, noise and speech: nothing
 static void test_not_heard(void)
 {
@@ -859,6 +893,7 @@ int main(void)
 	test_tone_lengths();
 	test_short_page();
 	test_heard();
+	test_vocoded();
 	test_not_heard();
 	test_tolerance();
 	test_group_and_all_call();

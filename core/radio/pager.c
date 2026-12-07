@@ -663,7 +663,11 @@ static void tick_decide(pager_rx_t *r)
 	case PAGER_RX_A:
 	case PAGER_RX_B: {
 		bool here = (r->hit & (1u << r->idx)) != 0;
-		if (here) {
+		// A tone keeps running through a dropout shorter than PAGER_RESET_MS: a digital voice path rebuilds a tone
+		// from its vocoder's harmonics, and the pitch it lands on wanders a few percent frame to frame, so a P25 or
+		// DMR page's tone is in its bin only part of the time (paging.md 2.1). Counting only the windows it was in
+		// left a 3 s tone B short of its 1.5 s and the page unheard
+		if (here || (!any && r->quiet_ms < PAGER_RESET_MS)) {
 			r->ms += ms;
 		}
 		// The tone being run is long enough: the next one, or (on the last) the page heard. The next tone's window is

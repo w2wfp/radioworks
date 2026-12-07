@@ -62,6 +62,12 @@ would talk on, sends the tones as the first 1-4 s of audio, and every pager and 
 from the audio it hears. No protocol work is involved, and it works across a repeater, a hotspot or the vocoder's
 own gain changes, because the decoder measures a share of the block's energy rather than a level.
 
+The vocoder does not pass a tone through: it rebuilds it from harmonics of the pitch it sends, and the pitch wanders a
+few percent from one 20 ms frame to the next (a P25 Phase 1 console page measured 1754 Hz +-4 %). The tone is in its
+1 % bins only part of the time. So a tone keeps running through a dropout shorter than `PAGER_RESET_MS` (300 ms); a
+dropout longer than that restarts the sequence, as on FM. A tone 6 % off is still not the page (`pagerTest`'s
+`test_vocoded`).
+
 ### 2.2 FM, on the DM-32
 
 The demodulated audio reaches the CPU down one road: the HR_C7000 writes the FM audio it demodulates into two halves of
@@ -97,6 +103,17 @@ page is ordinary in-band audio, so it needs no protocol work and no standard of 
 The paging standards that ride a mode's own signalling are paused, by the project owner's decision: DMR's (a call type
 and a message in the CSBK/LC), P25's (the two-tone page as a P25 data message) and NXDN's. They are a later stage; an FM
 channel that pages is what this build aims to get right first.
+
+### 2.4 Which channel's pagers listen
+
+The decoder runs with the pagers of the channel the radio is on (`radio_sm.c`'s `pager_load`). A page set up for one
+channel never opens on another channel's audio.
+
+A P25 trunked channel hears more than its own talk group: its RX group list's, every call, and a talk group scan's.
+The radio stays on that channel the whole time. So for a call on another talk group the decoder takes the pagers of
+the zone's (or its scan list's) channel of the same system on that group, and no pagers when no such channel exists
+(`pager_channel`). Between calls it holds the channel's own. An alert up keeps its codes: loading another group's
+would end it before its two minutes (section 5).
 
 ## 3. The CPS: the Paging tab, and the channel given one
 
