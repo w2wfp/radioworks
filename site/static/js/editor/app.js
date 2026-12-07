@@ -11,7 +11,7 @@ import { h, svg, t, ROOT, HOME, button, notice, download, progressBar, num as fm
 import { equal } from "../flasher/bytes.js";
 import { SerialStream, serialSupported, serialApi, RFOUNDRY_USB, CABLES, browserErrorKey, noDeviceChosen, knownRadioPort } from "../flasher/link.js";
 import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js";
-import { decode, encode, empty, remove, validate, newChannel, newContact, numberAll, assignNumbers, followListen, duplicateChannels } from "../codeplug/model.js";
+import { decode, encode, empty, remove, validate, newChannel, newContact, numberAll, assignNumbers, followListen, duplicateChannels, listenBand } from "../codeplug/model.js";
 import { LIMITS, decodeGeneral, decodeKeys, KEY_FNS, KEY_FN_RETIRED, KEY_FN_PRESS_ONLY, KEY_FN_HOLD_ONLY } from "../codeplug/records.js";
 import { personalityTab, zoneChannelTab } from "./kpg.js";
 import { scanTab } from "./scan.js";
@@ -85,6 +85,11 @@ function load(model, name, { fromRadio = false } = {}) {
 	if (!fromRadio && S.conn) S.conn.dbKnown = false;
 	refresh();
 	draftSoon();
+	// W2WFP (w2wfp.md 47): broadcast channels were dropped (decode); writing the codeplug removes them from the radio
+	if (model.bcastRemoved) {
+		S.dirty = true;
+		say(t("editor.bcast_removed", { n: model.bcastRemoved }), "warn");
+	}
 }
 
 // Run fn as one undoable change. A channel it left in a listen band (an import, a pasted RX) gets TX on RX in the same
@@ -97,6 +102,12 @@ function change(label, fn) {
 		return false;
 	}
 	for (const c of S.model.channels) followListen(c);
+	// W2WFP (w2wfp.md 47): an import's broadcast stations are the radio's FM radio, not channels
+	const bcast = S.model.channels.filter((c) => listenBand(c.rxHz) === "bcast");
+	if (bcast.length) {
+		remove(S.model, "channels", bcast);
+		say(t("editor.bcast_removed", { n: bcast.length }), "warn");
+	}
 	S.dirty = true;
 	refresh();
 	draftSoon();

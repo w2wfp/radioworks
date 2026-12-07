@@ -1733,3 +1733,22 @@ test("a region's system page (8 sites, 840 talkgroups, Phase 1 and 2 mixed): who
 	assert.equal(decode(encode(m)).channels.length, 140);
 });
 
+
+// W2WFP (w2wfp.md 47): broadcast stations are the radio's FM radio. A codeplug's channels in 65-108 MHz are dropped
+// when it is read, so the next write removes them; the importer's bands leave the band out
+test("FM broadcast channels are dropped on read and never imported", async () => {
+	const { empty, encode, decode, newChannel, numberAll, radioBandOk } = await import("../static/js/codeplug/model.js");
+	const m = empty();
+	const a = newChannel({ name: "WXYZ", rxHz: 101100000, txHz: 101100000, rxOnly: true });
+	const b = newChannel({ name: "2m", rxHz: 146520000, txHz: 146520000 });
+	m.channels.push(a, b);
+	m.zones.push({ name: "Z", channels: [a, b] });
+	numberAll(m);
+	const back = decode(encode(m));
+	assert.equal(back.bcastRemoved, 1);
+	assert.deepEqual(back.channels.map((c) => c.name), ["2m"]);
+	assert.deepEqual(back.zones[0].channels.map((c) => c.name), ["2m"]);
+	assert.equal(decode(encode(back)).bcastRemoved, undefined);
+	assert.equal(radioBandOk(98100000), false);
+	assert.equal(radioBandOk(118100000), true);
+});

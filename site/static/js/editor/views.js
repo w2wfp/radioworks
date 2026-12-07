@@ -48,6 +48,8 @@ const txFreq = (t) => (r, k, v) => {
 
 // An RX frequency in a receive-only band (model.js listenBand) makes the channel RX only, with TX on RX (followListen)
 const rxFreq = (t) => (r, k, v) => {
+	// W2WFP (w2wfp.md 47): broadcast stations are the radio's FM radio, not channels
+	if (listenBand(parseFreq(v)) === "bcast") return t("editor.err.bcast", { mhz: mhz(parseFreq(v)) });
 	const err = freq(t)(r, k, v);
 	if (!err) followListen(r);
 	return err;

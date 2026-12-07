@@ -2405,5 +2405,7 @@
  "editor.rr.cats.all": "全选",
  "editor.rr.cats.none": "全不选",
  "editor.rr.sys.too_big_cats": "所选内容超出电台容量：只导入前面的站点和通话组，其余略去。请取消不需要的类别（县、机构），直到此警告消失。",
- "editor.rr.sys.phase2": "第二阶段：本电台无法解码第二阶段（TDMA）语音，因此略去 {n} 个 TDMA 通话组。第一阶段（FDMA）的通话组会导入并可收听。"
+ "editor.rr.sys.phase2": "第二阶段：本电台无法解码第二阶段（TDMA）语音，因此略去 {n} 个 TDMA 通话组。第一阶段（FDMA）的通话组会导入并可收听。",
+ "editor.err.bcast": "{mhz} MHz 是 FM 广播:请用电台的 FM 收音机(菜单 > FM 收音机)收听,不要设为信道。",
+ "editor.bcast_removed": "已删除 {n} 个 FM 广播信道:广播电台现在从电台的 FM 收音机(菜单 > FM 收音机)收听。写入 codeplug 即可从电台中删除它们。"
 }

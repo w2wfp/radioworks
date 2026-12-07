@@ -2405,5 +2405,7 @@
  "editor.rr.cats.all": "Todas",
  "editor.rr.cats.none": "Ninguna",
  "editor.rr.sys.too_big_cats": "Lo marcado es más de lo que cabe en la radio: entran los primeros sitios y grupos y el resto queda fuera. Desmarque las categorías (condados, agencias) que no necesite hasta que desaparezca este aviso.",
- "editor.rr.sys.phase2": "Fase II: esta radio no puede decodificar voz de Fase II (TDMA), así que los {n} grupos TDMA se omiten. Los de Fase 1 (FDMA) se importan y se pueden oír."
+ "editor.rr.sys.phase2": "Fase II: esta radio no puede decodificar voz de Fase II (TDMA), así que los {n} grupos TDMA se omiten. Los de Fase 1 (FDMA) se importan y se pueden oír.",
+ "editor.err.bcast": "{mhz} MHz es radio FM comercial: escúchela en la radio FM del equipo (Menú > Radio FM), no en un canal.",
+ "editor.bcast_removed": "Se quitaron {n} canales de radio FM comercial: las emisoras ahora se escuchan en la radio FM del equipo (Menú > Radio FM). Escriba el codeplug para quitarlos del equipo."
 }

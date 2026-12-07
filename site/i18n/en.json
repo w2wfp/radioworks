@@ -3104,5 +3104,7 @@
  "editor.rr.cats.title": "Categories to import (heard talkgroups in each):",
  "editor.rr.cats.all": "All",
  "editor.rr.cats.none": "None",
- "editor.rr.sys.too_big_cats": "What's ticked is more than the radio holds: the first sites and talkgroups come in and the rest are left out. Untick the categories (counties, agencies) you don't need until this warning goes away."
+ "editor.rr.sys.too_big_cats": "What's ticked is more than the radio holds: the first sites and talkgroups come in and the rest are left out. Untick the categories (counties, agencies) you don't need until this warning goes away.",
+ "editor.err.bcast": "{mhz} MHz is FM broadcast: listen on the radio's FM radio (Menu > FM radio), not a channel.",
+ "editor.bcast_removed": "{n} FM broadcast channels were removed: broadcast stations now play from the radio's FM radio (Menu > FM radio). Write the codeplug to remove them from the radio."
 }

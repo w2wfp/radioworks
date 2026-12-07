@@ -50,7 +50,7 @@ test("tone fields list every standard CTCSS tone and DCS code, and still take an
 	assert.equal(r.rxTone, "69.4");
 });
 
-test("an RX frequency in the air band or the broadcast band makes the channel RX only and names the band", () => {
+test("an RX frequency in the air band makes the channel RX only and names the band; the broadcast band is refused", () => {
 	const freqs = channelForm(empty(), t).find((f) => f.key === "freqs").fields;
 	const rx = freqs.find((f) => f.key === "rxHz");
 	const typed = (s) => {
@@ -58,7 +58,13 @@ test("an RX frequency in the air band or the broadcast band makes the channel RX
 		rx.parse(r, "rxHz", s);
 		return r.rxOnly;
 	};
-	assert.deepEqual(["118.1", "98.5", "136.975", "145.5", "107.9"].map(typed), [true, true, true, false, true]);
+	assert.deepEqual(["118.1", "136.975", "145.5"].map(typed), [true, true, false]);
+	// W2WFP (w2wfp.md 47): the broadcast band is refused, the radio's FM radio plays it
+	for (const v of ["98.5", "107.9"]) {
+		const r = { rxHz: 446006250, txHz: 446006250, rxOnly: false };
+		assert.equal(rx.parse(r, "rxHz", v), "editor.err.bcast");
+		assert.equal(r.rxHz, 446006250);
+	}
 	// TX goes to RX there, so no stray TX frequency stays behind; elsewhere TX is left as it was
 	const tx = (s) => {
 		const r = { rxHz: 446006250, txHz: 446006250, rxOnly: false };

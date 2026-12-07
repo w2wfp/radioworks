@@ -87,6 +87,13 @@ export function decode(image) {
 	decodeContactColors(m, b);	// W2WFP: each contact's color (w2wfp.md 38)
 	decodeFolders(m, b);	// W2WFP: talkgroup and contact folders, radios' zones, channels' contact lists
 	decodeNxdnAlias(m, b);	// W2WFP: the NXDN alias
+	// W2WFP (w2wfp.md 47): the broadcast band is the radio's FM radio, not a channel. Channels there are dropped, so the
+	// next write leaves them out; bcastRemoved says how many, for the editor's notice
+	const bcast = m.channels.filter((c) => listenBand(c.rxHz) === "bcast");
+	if (bcast.length) {
+		remove(m, "channels", bcast);
+		m.bcastRemoved = bcast.length;
+	}
 	return m;
 }
 
@@ -364,10 +371,10 @@ export function listenBand(hz) {
 	return null;
 }
 
-// The bands the radio tunes at all (boards/dm32/board.c): the two transmit bands and the two receive-only ones. A
-// channel outside all four is one the radio could never tune, so an import leaves its row out instead of adding a
-// channel that can only sit there out of band
-export const RADIO_BANDS_HZ = [[65000000, 108000000], [108000000, 137000000], [136000000, 174000000], [400000000, 480000000]];
+// The bands a channel tunes (boards/dm32/board.c): the two transmit bands and the air band. A channel outside them is
+// one the radio could never tune, so an import leaves its row out instead of adding a channel that can only sit there
+// out of band. The broadcast band (BCAST_HZ) is the radio's FM radio, never a channel (w2wfp.md 47)
+export const RADIO_BANDS_HZ = [[108000000, 137000000], [136000000, 174000000], [400000000, 480000000]];
 export const radioBandOk = (hz) => RADIO_BANDS_HZ.some(([lo, hi]) => hz >= lo && hz <= hi);
 
 // A channel whose RX is in a listen band is RX only with TX on RX, as the radio's channel editor saves it: no stray TX
