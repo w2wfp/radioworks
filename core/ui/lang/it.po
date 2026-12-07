@@ -5058,6 +5058,11 @@ msgid "ROAM"
 msgstr "ROAM"
 
 #: core/ui/ui_screens.c
+msgctxt "SPLASH_BODY_CRASHED"
+msgid "Restarted after a crash"
+msgstr "Riavviata dopo un crash"
+
+#: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_HUNT"
 msgid "Finding system"
 msgstr "Ricerca sistema"

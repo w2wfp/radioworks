@@ -20,6 +20,9 @@
 #include "input/input.h"
 #include "radio/radio.h"
 #include "config.h"
+#if CONFIG_CRASH_LOG
+#include "crash/crash.h"
+#endif
 
 #ifndef RFOUNDRY_RELEASE
 #define RFOUNDRY_RELEASE ""
@@ -35,6 +38,7 @@
 #define UI_TASK_STACK_WORDS	516
 
 #define SPLASH_MS		1000
+#define SPLASH_CRASH_MS		4000	// with the last crash on it: long enough to photograph
 #define FRAME_MIN_MS		50	// at most 20 redraws a second
 // Keys still waiting put a redraw off, so a burst of keys costs one: a changed list repaints most of a large panel
 // (a full frame of a 240x320 panel driven a byte at a time is near 0.2 s). Not longer than this, so the screen keeps
@@ -102,11 +106,28 @@ void ui_get_status(ui_app_status_t *st)
 		st->query = "";
 }
 
+// W2WFP: a crash with no clean run since (a radio that keeps restarting): why, on the start screen, held longer so a
+// photo catches it (crash-log.md 3.2). Its own frame, not the UI task's for good
+static __attribute__((noinline)) uint32_t splash_crash(void)
+{
+#if CONFIG_CRASH_LOG
+	const crash_record_t *cr = crash_last();
+	if (cr != NULL && !(cr->flags & CRASH_F_RAN)) {
+		char what[64];
+		crash_summary(cr, what, sizeof what);
+		ui_draw_splash_crash(what, cr->count);
+		return SPLASH_CRASH_MS;
+	}
+#endif
+	return SPLASH_MS;
+}
+
 static void ui_task(void *arg)
 {
 	(void)arg;
 	bool have_fb = gfx_init(board.display);
 	input_event_t ev;
+	uint32_t splash_ms = SPLASH_MS;
 
 	if (have_fb) {
 		ui_layout_init();
@@ -116,11 +137,12 @@ static void ui_task(void *arg)
 		// the release name when this is one (v26.11), else the commit
 		gfx_frame_begin();
 		ui_draw_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
+		splash_ms = splash_crash();
 		gfx_flush();
 	}
 	ui_app_init();
 	set_backlight(ui_app_brightness());
-	vTaskDelay(pdMS_TO_TICKS(SPLASH_MS));
+	vTaskDelay(pdMS_TO_TICKS(splash_ms));
 	while (input_next(&ev, 0))
 		;	// keys pressed during the splash are dropped
 	radio_get_view(&view);

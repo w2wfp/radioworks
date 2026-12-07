@@ -42,6 +42,7 @@
 // Screens for the gallery: a name and the script that reaches it from Home (zone 0, channel 3, a DMR channel)
 static const struct { const char *name, *script; } gallery[] = {
 	{ "boot", "splash" },
+	{ "boot_crash", "splash:crash" },	// W2WFP: restarted after a crash, why
 	{ "stub_entry", "splash:loader" },	// while the flashing tools have the radio (web flasher)
 	{ "home_dmr", "" },
 	{ "home_dmr_lastheard", "call:9991234,91,g wait:11000" },

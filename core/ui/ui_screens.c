@@ -1080,6 +1080,30 @@ static bool draw_w2_logo(const char *board_name, const char *version, const char
 }
 #endif
 
+void ui_draw_splash_crash(const char *what, uint8_t count)
+{
+	int w = gfx_width(), h = gfx_height();
+	const ui_layout_t *L = &ui_layout;
+	char head[40];
+	sbuf_t b;
+	sb_init(&b, head, sizeof head);
+	sb_str(&b, TR(SPLASH_BODY_CRASHED, "Restarted after a crash"));
+	if (count > 1) {
+		sb_str(&b, " x");
+		sb_u32(&b, count, 1);
+	}
+	// Two tiny lines over the footer (board and version), the summary cut in two where it doesn't fit
+	int y = h - 3 * L->tiny->h - 2;
+	gfx_fill(0, y - 1, w, 2 * L->tiny->h + 2, ui_col.bg);
+	gfx_text(L->tiny, (w - gfx_text_width(L->tiny, head)) / 2, y, head, ui_col.warn);
+	char line[48];
+	str_copy(line, sizeof line, what);
+	size_t n = strlen(line);
+	while (n > 0 && gfx_text_width(L->tiny, line) > w - 2)
+		line[--n] = 0;
+	gfx_text(L->tiny, (w - gfx_text_width(L->tiny, line)) / 2, y + L->tiny->h, line, ui_col.warn);
+}
+
 void ui_draw_splash(const char *board_name, const char *version, const char *line1, const char *line2)
 {
 	int w = gfx_width(), h = gfx_height();

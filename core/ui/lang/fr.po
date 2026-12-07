@@ -5058,6 +5058,11 @@ msgid "ROAM"
 msgstr "RMNG"
 
 #: core/ui/ui_screens.c
+msgctxt "SPLASH_BODY_CRASHED"
+msgid "Restarted after a crash"
+msgstr "Redémarré après un plantage"
+
+#: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_HUNT"
 msgid "Finding system"
 msgstr "Recherche système"

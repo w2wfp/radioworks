@@ -249,6 +249,13 @@ In the W2WFP build no start is in the broadcast band, where radios locked up bef
 only the FM radio, which is never saved ([w2wfp.md](w2wfp.md) 47). 1.9.10-1.9.11 passed a saved one over after one
 crash instead.
 
+### 3.2 The crash on the start screen (W2WFP 1.9.13)
+
+A start whose record has no clean run since (bit 5 clear) draws the crash over the start screen's footer: "Restarted
+after a crash" (with "xN" for N in a row) and `crash_summary`'s line, cut to the width, and holds the screen 4 s instead
+of 1 (`ui.c` splash_crash, `ui_draw_splash_crash`). The footer below keeps the board and the version. A radio that keeps
+restarting shows why on every start, so a photo of it is the whole report, no menu needed. Gallery: `boot_crash`.
+
 ## 4. The packed report
 
 `crash_pack()`: the record in fewer bytes, for sending over the air. Little endian.
