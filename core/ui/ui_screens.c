@@ -1374,6 +1374,49 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
 		gfx_text(L->medium, x, base - L->medium->ascent, GLYPH_DOT, ui_col.warn);
 }
 
+#if CONFIG_P25_TRUNK
+// A trunked P25 channel's state on Home (the follower on): its words into b; 1 plain, 2 dim, 3 a problem. Standard's
+// talk line and the W2 styles' note (ui_w2_facts) say the same
+static uint8_t p25t_state(const radio_view_t *v, sbuf_t *b)
+{
+	uint8_t lvl = 1;
+	// What the follower does, and with the transmit side on, how far it is from talking: registering, the talk
+	// group once PTT can ask for it, a request's state
+	bool txs = (v->p25.flags & RADIO_P25_TRUNK_TX) != 0;
+	if (v->p25.trunk == RADIO_P25_TRUNK_HUNT) {
+		sb_str(b, TR(HOME_STATE_P25T_HUNT, "Finding system"));
+		lvl = 2;
+	} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treq == P25_REQ_WAIT) {
+		sb_str(b, TR(HOME_STATE_P25T_WAIT, "Wait"));
+	} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treq == P25_REQ_QUEUED) {
+		sb_str(b, TR(HOME_STATE_P25T_QUEUED, "Queued"));
+	} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treq == P25_REQ_DENIED) {
+		sb_str(b, TR(HOME_STATE_P25T_DENIED, "Denied"));
+		lvl = 3;
+	} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treg == P25_REG_DENIED) {
+		sb_str(b, TR(HOME_STATE_P25T_REG_DENIED, "Reg. denied"));
+		lvl = 3;
+	} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treg != P25_REG_READY &&
+		   v->p25.treg != P25_REG_OFF && v->p25.treg != P25_REG_NO_TX) {
+		sb_str(b, TR(HOME_STATE_P25T_REG, "Registering"));
+		lvl = 2;
+	} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treg != P25_REG_NO_TX) {
+		sb_str(b, "TG ");
+		sb_u32(b, v->p25.talk, 1);
+	} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL) {
+		sb_str(b, TR(HOME_STATE_P25T_CONTROL, "Control channel"));
+	} else if (v->p25.treq == P25_REQ_TALK) {
+		sb_str(b, "TG ");
+		sb_u32(b, v->p25.talk, 1);
+	} else {
+		sb_str(b, TR(HOME_STATE_P25T_FOLLOW, "Following"));
+		sb_str(b, (v->p25.flags & RADIO_P25_UNIT) != 0 ? " ID " : " TG ");
+		sb_u32(b, v->p25.dst, 1);
+	}
+	return lvl;
+}
+#endif
+
 static void draw_talk(const radio_view_t *v, bool label_first)
 {
 #if CONFIG_DMR
@@ -1396,39 +1439,8 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 #if CONFIG_P25_TRUNK
 	} else if (v->ch.mode == RADIO_MODE_P25 && v->ch.kind == CODEPLUG_KIND_P25_TRUNK &&
 		   v->p25.trunk != RADIO_P25_TRUNK_OFF) {
-		// What the follower does, and with the transmit side on, how far it is from talking: registering, the
-		// talk group once PTT can ask for it, a request's state
-		bool txs = (v->p25.flags & RADIO_P25_TRUNK_TX) != 0;
-		if (v->p25.trunk == RADIO_P25_TRUNK_HUNT) {
-			sb_str(&b, TR(HOME_STATE_P25T_HUNT, "Finding system"));
-			c = ui_col.dim;
-		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treq == P25_REQ_WAIT) {
-			sb_str(&b, TR(HOME_STATE_P25T_WAIT, "Wait"));
-		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treq == P25_REQ_QUEUED) {
-			sb_str(&b, TR(HOME_STATE_P25T_QUEUED, "Queued"));
-		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treq == P25_REQ_DENIED) {
-			sb_str(&b, TR(HOME_STATE_P25T_DENIED, "Denied"));
-			c = ui_col.warn;
-		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treg == P25_REG_DENIED) {
-			sb_str(&b, TR(HOME_STATE_P25T_REG_DENIED, "Reg. denied"));
-			c = ui_col.warn;
-		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treg != P25_REG_READY &&
-			   v->p25.treg != P25_REG_OFF && v->p25.treg != P25_REG_NO_TX) {
-			sb_str(&b, TR(HOME_STATE_P25T_REG, "Registering"));
-			c = ui_col.dim;
-		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treg != P25_REG_NO_TX) {
-			sb_str(&b, "TG ");
-			sb_u32(&b, v->p25.talk, 1);
-		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL) {
-			sb_str(&b, TR(HOME_STATE_P25T_CONTROL, "Control channel"));
-		} else if (v->p25.treq == P25_REQ_TALK) {
-			sb_str(&b, "TG ");
-			sb_u32(&b, v->p25.talk, 1);
-		} else {
-			sb_str(&b, TR(HOME_STATE_P25T_FOLLOW, "Following"));
-			sb_str(&b, (v->p25.flags & RADIO_P25_UNIT) != 0 ? " ID " : " TG ");
-			sb_u32(&b, v->p25.dst, 1);
-		}
+		uint8_t lvl = p25t_state(v, &b);
+		c = lvl == 2 ? ui_col.dim : lvl == 3 ? ui_col.warn : ui_col.fg;
 #endif
 	} else if (v->ch.rx_only) {
 		sb_str(&b, TR(WORD_RX_ONLY, "RX only"));
@@ -4743,7 +4755,10 @@ void ui_w2_facts(const radio_view_t *v, const ui_state_t *s, ui_w2_facts_t *f)
 	bool group = true;
 	bool mdc = false;		// the caller keyed an MDC-1200 burst
 	const char *dst_name = "";
-	char name[sizeof f->who] = "";	// a talker alias longer than the line is cut anyway (RADIO_ALIAS_MAX is DMR's)
+	// A talker alias longer than the line is cut anyway (RADIO_ALIAS_MAX is DMR's). Static: the UI task's alone, and
+	// its stack has no room left (the facts are built under the menus' strip too)
+	static char name[sizeof f->who];
+	name[0] = '\0';
 #if CONFIG_DMR
 	if (v->ch.mode == RADIO_MODE_DMR && v->dmr.active && v->state == RS_RX &&
 	    (v->dmr.state == RDMR_RX || v->dmr.state == RDMR_RX_OTHER)) {
@@ -4755,6 +4770,11 @@ void ui_w2_facts(const radio_view_t *v, const ui_state_t *s, ui_w2_facts_t *f)
 		f->emergency = v->dmr.call.emergency;
 		sb_init(&b, name, sizeof name);
 		sb_str(&b, v->dmr.alias[0] ? v->dmr.alias : v->dmr.call.src_name);
+		if (v->dmr.state == RDMR_RX_OTHER) {	// heard, not played: say why, as Standard does
+			f->note = v->dmr.call.encrypted ? TR(CALL_WHY_ENCRYPTED, "Encrypted: not played") :
+				TR(CALL_WHY_OTHER_TG, "Other TG: not played");
+			f->note_warn = true;
+		}
 	}
 	if (v->ch.mode == RADIO_MODE_DMR && v->dmr.last_ms != 0)
 		w2_who(f->last, sizeof f->last, v->dmr.last.src_name, v->dmr.last.src);
@@ -4776,7 +4796,21 @@ void ui_w2_facts(const radio_view_t *v, const ui_state_t *s, ui_w2_facts_t *f)
 #if CONFIG_NXDN
 		f->emergency = v->ch.mode == RADIO_MODE_NXDN && v->nxdn.emergency;
 #endif
+		if (!ac.played) {	// heard, not played: why ("Encrypted, key 9" names the key it needs)
+			f->note = air_call_why(&ac);
+			f->note_warn = true;
+		}
 	}
+#if CONFIG_P25_TRUNK
+	// A trunked channel's state between calls, as Standard's talk line says it
+	if (!f->rx && !f->tx && v->ch.mode == RADIO_MODE_P25 && v->ch.kind == CODEPLUG_KIND_P25_TRUNK &&
+	    v->p25.trunk != RADIO_P25_TRUNK_OFF) {
+		static char state[32];
+		sb_init(&b, state, sizeof state);
+		f->note_warn = p25t_state(v, &b) == 3;
+		f->note = state;
+	}
+#endif
 	if (v->ch.mode != RADIO_MODE_DMR && v->air_src_id != 0)
 		w2_who(f->last, sizeof f->last, v->air_src_name, v->air_src_id);
 #endif

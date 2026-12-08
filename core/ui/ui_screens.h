@@ -293,6 +293,18 @@ const char *ui_title(const radio_view_t *v);
 // W2WFP display styles (docs/spec/w2wfp.md 30): Home drawn as a one-channel radio of another kind, in the light
 // (Bright mode) or dark (Dark mode) theme. Standard is the Home above, untouched
 enum { UI_W2_STYLE_STANDARD, UI_W2_STYLE_TACTICAL, UI_W2_STYLE_MODERN, UI_W2_STYLE_COUNT };
+// A stored or chosen style as this build shows it: out of range is the first style; Standard is Tactical in a build
+// without it (CONFIG_W2_STYLE_STANDARD=n), so nothing a codeplug or menu holds brings it back
+static inline uint8_t ui_w2_style_valid(int v)
+{
+	if (v < 0 || v >= UI_W2_STYLE_COUNT)
+		v = UI_W2_STYLE_STANDARD;
+#if !CONFIG_W2_STYLE_STANDARD
+	if (v == UI_W2_STYLE_STANDARD)
+		v = UI_W2_STYLE_TACTICAL;
+#endif
+	return (uint8_t)v;
+}
 // What a style's Home shows, gathered from the view the way the standard screens read it (ui_screens.c)
 typedef struct {
 	const char *proto;		// "FM", "DMR", "P25", "NXDN"
@@ -310,6 +322,12 @@ typedef struct {
 	uint8_t hh, mm;
 	uint8_t color;			// RX: the caller's contact color, else its talkgroup's (1-15), 0 none (w2wfp.md 38)
 	bool gps_fix;
+	// What Standard's Home says and a style must too: a call heard but not played ("Encrypted: not played", "Other TG:
+	// not played") while RX, else a trunked channel's state ("Finding system", "Control channel", "Following TG 201")
+	// Points at static text (the UI task's alone), NULL for none: the facts live on the UI task's stack, which has no
+	// room for another buffer
+	const char *note;
+	bool note_warn;		// the note is a refusal or a problem (Standard draws it in the warning color)
 } ui_w2_facts_t;
 // A style's power word: D while the channel takes the radio's own power (its record asks for the default level and no
 // temporary power change is in force), else L, M or H for the part of the range the level sits in, the lowest L and the

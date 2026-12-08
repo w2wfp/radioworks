@@ -789,6 +789,16 @@ happens. Each style has a full layout and a simple mode layout (section 4's rule
 talkgroup or tone). The VFO, typed entry, APRS and hotspot keep the standard Home. `CONFIG_W2_STYLES`
 ([build-config.md](../build-config.md)), on in the W2WFP build.
 
+What Standard's Home says about a call or a system, both styles say too (`ui_w2_facts_t.note`): a call heard but not
+played ("Encrypted: not played", "Encrypted, key 116", "Other TG: not played") under the caller, boxed on Tactical and
+in the banner's colors on Modern, in full and simple mode; a trunked P25 channel's state between calls ("Finding
+system", "Control channel", "Following TG 201", "Registering", "Denied") under the info line, or in its place in simple
+mode, as Standard's talk line words it.
+
+`CONFIG_W2_STYLE_STANDARD=n` builds without Standard: Settings > Display > Display style holds Tactical and Modern only,
+and a codeplug, the CPS or the radio's last setting asking for Standard gets Tactical, which is written back to the
+codeplug's key so the CPS reads Tactical. Nothing on the radio brings Standard back.
+
 **Bright mode and Dark mode** are the Light and Dark color themes (Settings > Display > Theme): a style brings its own
 colors for each. High contrast and Night (red) keep the standard Home. Night mode (section 15) tints whatever is drawn,
 so Tactical in Dark mode with green night mode is the NVG look.

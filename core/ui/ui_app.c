@@ -2022,6 +2022,10 @@ void ui_app_init(void)
 	view = &view_none;
 	memset(&ui_st, 0, sizeof ui_st);
 	ui_st.volbar = -1;
+#if CONFIG_W2_STYLES && !CONFIG_W2_STYLE_STANDARD
+	ui_st.w2_style = ui_w2_style_valid(UI_W2_STYLE_STANDARD);	// no Standard even before the codeplug's keys
+	ui_style_set(ui_st.w2_style);
+#endif
 #if CONFIG_VOLUME_BAR
 	knob_seen = -1;
 #endif
@@ -2117,7 +2121,7 @@ void ui_apply_setting(uint8_t id, int32_t v)
 	case UI_SET_W2_TG: ui_st.w2_tg = (uint8_t)(v >= 0 && v <= 2 ? v : 0); break;
 #if CONFIG_W2_STYLES
 	case UI_SET_W2_STYLE:
-		ui_st.w2_style = (uint8_t)(v >= 0 && v < UI_W2_STYLE_COUNT ? v : 0);
+		ui_st.w2_style = ui_w2_style_valid(v);
 		ui_style_set(ui_st.w2_style);	// the menus follow (w2wfp.md 33)
 		break;
 	case UI_SET_W2_UTC_OFF: ui_st.w2_utc_off = (int8_t)(v >= -12 && v <= 14 ? v : 0); break;

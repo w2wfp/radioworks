@@ -15,6 +15,7 @@
 #include <string.h>
 #include "board.h"
 #include "ui_svc.h"
+#include "ui_screens.h"	// ui_w2_style_valid
 #include "i18n.h"
 #include "radio/voice_audio.h"
 #include "radio/radio.h"
@@ -440,7 +441,7 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 static uint8_t w2_home;		// W2WFP: UI_SET_W2_HOME, RAM only, the codeplug is its store (w2_ui_keys)
 static uint8_t w2_tg;		// W2WFP: UI_SET_W2_TG, the same
 #if CONFIG_W2_STYLES
-static uint8_t w2_style;	// W2WFP: UI_SET_W2_STYLE and UI_SET_W2_UTC_OFF, the same (w2wfp.md 30)
+static uint8_t w2_style = !CONFIG_W2_STYLE_STANDARD;	// W2WFP (Tactical when Standard is not built): UI_SET_W2_STYLE and UI_SET_W2_UTC_OFF, the same (w2wfp.md 30)
 static bool w2_style_dirty;	// set on the radio, not yet in the codeplug (style_write_job)
 static int8_t w2_utc_off;
 #endif
@@ -483,7 +484,7 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	}
 #if CONFIG_W2_STYLES
 	if (id == UI_SET_W2_STYLE) {
-		w2_style = (uint8_t)(value >= 0 && value <= 2 ? value : 0);
+		w2_style = ui_w2_style_valid(value);	// a build without Standard: Tactical, written back below
 		// Chosen on the radio (Settings > Display): written back to the codeplug's key, so the CPS reads it and a
 		// power cycle keeps it. A codeplug landing sets the value it holds, which needs no write
 		uint8_t stored = 0;

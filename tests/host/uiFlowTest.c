@@ -1551,6 +1551,21 @@ static const flow_t flows_w2[] = {
 	{ "W2 Tactical simple: no preset, protocol or TG", W2_DARK "w2home style:tactical " W2_P25, "p25rx:3101234,101",
 	  "screen=home shows=ID_3101234 hides=PRESET hides=TG_101 hides=NAC", 0, false },
 	{ "W2 Tactical Home: transmitting", W2_DARK "style:tactical " W2_P25, "pttdown", "screen=home shows=TX", 1, false },
+	// What Standard says a style says too: a call heard but not played, and a trunked system's state
+	{ "W2 Tactical Home: an encrypted call not played says so", W2_DARK "style:tactical " W2_P25, "p25rx:3101234,7,e",
+	  "screen=home shows=ENCRYPTED:_NOT_PLAYED", 0, false },
+	{ "W2 Tactical Home: another talk group not played says so", W2_DARK "style:tactical " W2_P25, "p25rx:3101234,7,o",
+	  "screen=home shows=OTHER_TG:_NOT_PLAYED", 0, false },
+	{ "W2 Tactical Home: a played call has no note", W2_DARK "style:tactical " W2_P25, "p25rx:3101234,7",
+	  "screen=home hides=NOT_PLAYED", 0, false },
+	{ "W2 Tactical Home: a trunked system being found", W2_DARK "style:tactical " W2_P25, "p25t:1",
+	  "screen=home shows=FINDING_SYSTEM", 0, false },
+	{ "W2 Tactical simple: the trunked state too", W2_DARK "w2home style:tactical " W2_P25, "p25t:2",
+	  "screen=home shows=CONTROL_CHANNEL", 0, false },
+	{ "W2 Modern Home: an encrypted call not played says so", W2_DARK "style:modern " W2_P25, "p25rx:3101234,7,e",
+	  "screen=home shows=Encrypted:_not_played", 0, false },
+	{ "W2 Modern Home: a trunked system being found", W2_DARK "style:modern " W2_P25, "p25t:1",
+	  "screen=home shows=Finding_system", 0, false },
 	{ "W2 Tactical simple: the last caller", W2_DARK "w2home style:tactical w2opt:4 " W2_P25 "w2name:3101234,Engine_4 p25rx:3101234,101 wait:500 p25rxend",
 	  "wait:300", "screen=home shows=LAST:_ENGINE_4", 0, false },
 	{ "W2 Modern Home: channel and zone centered", W2_DARK "style:modern " W2_P25, "",
@@ -2453,6 +2468,20 @@ static int check_satellite_path_endpoint_colors(void)
 }
 #endif
 
+#if CONFIG_W2_STYLES && !CONFIG_W2_STYLE_STANDARD
+// W2WFP: a build without Standard (CONFIG_W2_STYLE_STANDARD=n, w2wfp.md 30): a codeplug asking for it gets Tactical, and
+// the radio's Display style list holds Tactical and Modern only
+static const flow_t flows_nostd[] = {
+	{ "No Standard: a codeplug asking for Standard gets Tactical", W2_DARK "style:standard " W2_P25, "",
+	  "screen=home shows=PT", 0, false },
+	// OK steps the value: from Modern to Tactical (with Standard it went to Standard), and on round to Modern
+	{ "No Standard: Display style steps from Modern to Tactical", "theme:light style:modern " W2_P25, "ok 7 2 up up ok",
+	  "shows=Display_style shows=Tactical hides=Standard", 6, false },
+	{ "No Standard: ... and from Tactical back to Modern", "theme:light style:modern " W2_P25, "ok 7 2 up up ok ok",
+	  "shows=Display_style shows=Modern hides=Standard", 7, false },
+};
+#endif
+
 int main(void)
 {
 	if (check_name_is_id() != 0)
@@ -2462,6 +2491,12 @@ int main(void)
 		return 1;
 	if (check_satellite_path_endpoint_colors() != 0)
 		return 1;
+#endif
+#if CONFIG_W2_STYLES && !CONFIG_W2_STYLE_STANDARD
+	for (size_t i = 0; i < sizeof flows_nostd / sizeof flows_nostd[0]; i++)
+		run_flow(&flows_nostd[i], sim_geom_find("240x320"), SIM_MAP_K, "K 240x320");
+	printf("# %s uiFlowTest (no Standard style)\n", fails ? "FAILED" : "PASSED");
+	return fails != 0;
 #endif
 	static const struct { sim_map_t map; const char *name, *geom; } runs[] = {
 		{ SIM_MAP_K, "K DM-1701", "160x120i5" },

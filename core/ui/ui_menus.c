@@ -6588,9 +6588,17 @@ static const tr_id_t n_theme[] = { TRN(SET_VALUE_THEME_DARK, "Dark"), TRN(SET_VA
 	TRN(SET_VALUE_THEME_HIGH_CONTRAST, "High contrast"), TRN(SET_VALUE_THEME_NIGHT, "Night (red)") };
 #if CONFIG_W2_STYLES
 // W2WFP (w2wfp.md 30, 33): the display style, also set from the CPS (key 0x8029); a change here is written back to it
+#if CONFIG_W2_STYLE_STANDARD
 static const int16_t v_w2_style[] = { 0, 1, 2 };
 static const tr_id_t n_w2_style[] = { TRN(SET_VALUE_STYLE_STANDARD, "Standard"), TRN(SET_VALUE_STYLE_TACTICAL, "Tactical"),
 	TRN(SET_VALUE_STYLE_MODERN, "Modern") };
+#define W2_STYLE_WORDS	"look Tactical Modern Standard"
+#else
+// Tactical and Modern only (CONFIG_W2_STYLE_STANDARD=n): Standard can't be picked here
+static const int16_t v_w2_style[] = { 1, 2 };
+static const tr_id_t n_w2_style[] = { TRN(SET_VALUE_STYLE_TACTICAL, "Tactical"), TRN(SET_VALUE_STYLE_MODERN, "Modern") };
+#define W2_STYLE_WORDS	"look Tactical Modern"
+#endif
 #endif
 static const int16_t v_accent[] = { UI_ACCENT_DEFAULT, UI_ACCENT_RED, UI_ACCENT_ORANGE, UI_ACCENT_YELLOW, UI_ACCENT_TEAL,
 				     UI_ACCENT_BLUE, UI_ACCENT_PURPLE, UI_ACCENT_PINK };
@@ -6853,8 +6861,7 @@ static const set_item_t s_display[] = {
 #endif
 	// W2WFP: after the standard rows, so they keep their places (w2wfp.md 33)
 #if CONFIG_W2_STYLES
-	LIST(TRN(SET_LABEL_DISPLAY_STYLE, "Display style"), "look Tactical Modern Standard", UI_SET_W2_STYLE, v_w2_style,
-		n_w2_style),
+	LIST(TRN(SET_LABEL_DISPLAY_STYLE, "Display style"), W2_STYLE_WORDS, UI_SET_W2_STYLE, v_w2_style, n_w2_style),
 #endif
 	// Last, so the rows above keep their places; its search words are "language" in other languages, for a user who
 	// can't read the English

@@ -252,6 +252,9 @@
 #define W2_SUPPORT_URL		"ko-fi.com/w2wfp"
 #endif
 // W2WFP display styles Tactical and Modern (docs/spec/w2wfp.md 30): off unless a board's config.mk turns it on
+#ifndef CONFIG_W2_STYLE_STANDARD
+#define CONFIG_W2_STYLE_STANDARD	1	// W2WFP: Standard among the display styles (else Tactical and Modern only)
+#endif
 #ifndef CONFIG_W2_STYLES
 #define CONFIG_W2_STYLES		0
 #endif
