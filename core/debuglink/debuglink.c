@@ -879,6 +879,12 @@ static size_t handle(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out
 	case DL_CMD_AIR:
 		return debuglink_cmd_air(req, len, out, cap);
 #endif
+	case DL_CMD_DMRLOG:
+#if CONFIG_DMR_RX_LOG
+		return debuglink_cmd_dmrlog(req, len, out, cap);
+#else
+		return status_only(out, DL_ST_UNAVAILABLE);
+#endif
 	case DL_CMD_SUPPORT:
 #if CONFIG_SUPPORT_INFO
 		return debuglink_cmd_support(req, len, out, cap);

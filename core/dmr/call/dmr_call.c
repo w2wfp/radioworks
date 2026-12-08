@@ -1029,8 +1029,14 @@ static bool cc_other(const dmr_burst_t *b)
 	       !(sfr_user() && s.cfg.cc2 >= 0 && b->cc == s.cfg.cc2);
 }
 
+// The RX log's (dmr_call_set_rx_log): outside s, which dmr_call_init clears; set from the debug link task
+static volatile dmr_rx_log_fn rx_log;
+
 static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 {
+	dmr_rx_log_fn log = rx_log;
+	if (log != NULL && b->kind != DMR_BURST_VOICE && b->kind != DMR_BURST_IDLE && !transmitting())
+		log(b, now);
 	if (transmitting()) {
 		stats.rx_in_tx++;
 		// Our repeater's: another color code's (a neighbor on the same frequency) would hide a drop under our over
@@ -2257,6 +2263,11 @@ void dmr_call_set_rx_tap(dmr_rx_tap_fn fn, void *ctx)
 {
 	s.rx_tap = fn;
 	s.rx_tap_ctx = ctx;
+}
+
+void dmr_call_set_rx_log(dmr_rx_log_fn fn)
+{
+	rx_log = fn;
 }
 
 uint32_t dmr_call_ticks(int8_t *ts)

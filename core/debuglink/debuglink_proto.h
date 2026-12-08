@@ -40,6 +40,16 @@ enum {
 	DL_CMD_AIR		= 0x24,	// the air interface on the bench: tap, session, RX, TX (CONFIG_AIR_RAW; debuglink_air.c, 3.28)
 	DL_CMD_SUPPORT		= 0x25,	// the support info: source, hardware, image hash (CONFIG_SUPPORT_INFO; debuglink_support.c, 3.29)
 	DL_CMD_SATELLITE	= 0x26,	// selected satellite TLE records (debuglink_satellite.c; CONFIG_SATELLITE_TLE, 3.30)
+	DL_CMD_DMRLOG		= 0x29,	// the DMR receive log: raw non-voice bursts for the host (CONFIG_DMR_RX_LOG; 3.31)
+};
+
+// DL_CMD_DMRLOG operations (first payload byte; docs/spec/debuglink.md 3.31). Every reply: status u8, on u8, bursts
+// seen u32, dropped u32 (little endian); READ adds a count u8 and that many 32-byte records
+enum {
+	DL_DMRLOG_START = 1,
+	DL_DMRLOG_STOP = 2,
+	DL_DMRLOG_STATUS = 3,
+	DL_DMRLOG_READ = 4,
 };
 
 // DL_CMD_T3 operations (first payload byte; docs/spec/debuglink.md 3.26). Little endian

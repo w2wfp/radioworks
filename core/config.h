@@ -142,6 +142,9 @@
 #ifndef CONFIG_DEBUGLINK
 #define CONFIG_DEBUGLINK		CONFIG_HOSTLINK
 #endif
+#ifndef CONFIG_DMR_RX_LOG
+#define CONFIG_DMR_RX_LOG		0	// W2WFP: the DMR receive log on the debug link (debuglink_dmrlog.c)
+#endif
 #ifndef CONFIG_SATELLITE_TLE
 #define CONFIG_SATELLITE_TLE		0
 #endif
@@ -508,6 +511,9 @@
 #endif
 #if CONFIG_DEBUGLINK && !CONFIG_HOSTLINK
 #error "CONFIG_DEBUGLINK needs CONFIG_HOSTLINK"
+#endif
+#if CONFIG_DMR_RX_LOG && !CONFIG_DEBUGLINK
+#error "CONFIG_DMR_RX_LOG needs CONFIG_DEBUGLINK"
 #endif
 #if CONFIG_SATELLITE_TLE && !CONFIG_DEBUGLINK
 #error "CONFIG_SATELLITE_TLE needs CONFIG_DEBUGLINK"
