@@ -4796,8 +4796,9 @@ void ui_w2_facts(const radio_view_t *v, const ui_state_t *s, ui_w2_facts_t *f)
 #if CONFIG_NXDN
 		f->emergency = v->ch.mode == RADIO_MODE_NXDN && v->nxdn.emergency;
 #endif
-		if (!ac.played) {	// heard, not played: why ("Encrypted, key 9" names the key it needs)
-			f->note = air_call_why(&ac);
+		if (!ac.played) {	// heard, not played: why, as Standard says it
+			f->note = ac.enc ? TR(CALL_WHY_ENCRYPTED, "Encrypted: not played") :
+				TR(CALL_WHY_OTHER_TG, "Other TG: not played");
 			f->note_warn = true;
 		}
 	}

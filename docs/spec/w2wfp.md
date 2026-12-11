@@ -790,7 +790,7 @@ talkgroup or tone). The VFO, typed entry, APRS and hotspot keep the standard Hom
 ([build-config.md](../build-config.md)), on in the W2WFP build.
 
 What Standard's Home says about a call or a system, both styles say too (`ui_w2_facts_t.note`): a call heard but not
-played ("Encrypted: not played", "Encrypted, key 116", "Other TG: not played") under the caller, boxed on Tactical and
+played ("Encrypted: not played", "Other TG: not played") under the caller, boxed on Tactical and
 in the banner's colors on Modern, in full and simple mode; a trunked P25 channel's state between calls ("Finding
 system", "Control channel", "Following TG 201", "Registering", "Denied") under the info line, or in its place in simple
 mode, as Standard's talk line words it.
