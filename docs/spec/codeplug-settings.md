@@ -167,7 +167,7 @@ as absent, and the radio keeps its own values (4). A channel tag absent that way
 | 0x8049 | Pager first tone delay | uint | the silence before a page's first tone, ms, 0-2000 | 0 | `CONFIG_PAGER` |
 | 0x804A | Pager sidetone | enum | the page played through the speaker as it goes out: 1 on, 0 or absent off | none | `CONFIG_BEEP` and `CONFIG_PAGER` |
 | 0x804C | FM radio presets | string | W2WFP build: the FM radio's presets, u16 LE each in 10 kHz units (9810 = 98.1 MHz), at most 20 ([w2wfp.md](w2wfp.md) 47). Written by the radio, never by the CPS | none (the radio) | `CONFIG_BCAST_FM` |
-| 0x804D | FM radio station | uint | W2WFP build: the FM radio's last station, 10 kHz units (u16 LE) | none (the radio) | `CONFIG_BCAST_FM` |
+| 0x804D | FM radio station | string | W2WFP build: the FM radio's last station, u16 LE in 10 kHz units. Written by the radio, never by the CPS | none (the radio) | `CONFIG_BCAST_FM` |
 | 0x8047 | MDC sidetone | enum | W2WFP build: a short beep after a release burst, 1 on, 0 or absent off ([mdc1200.md](mdc1200.md) 2) | none | `CONFIG_BEEP` and `CONFIG_FM` |
 | 0x803D | Channel MDC mode | string | W2WFP build: byte n - 1 is channel n's MDC-1200 mode: 0 off, 1 on PTT press, 2 on release, 3 both ([mdc1200.md](mdc1200.md) 3) | none | `CONFIG_FM` |
 | 0x803E | Channel MDC ID | string | W2WFP build, retired in v1.9.3: channel n's own MDC unit ID of earlier versions (two bytes each, u16 little endian) was replaced by the one radio-wide ID; read as absent, never written, dropped on a save ([mdc1200.md](mdc1200.md) 3) | none | `CONFIG_FM` |
@@ -178,6 +178,8 @@ as absent, and the radio keeps its own values (4). A channel tag absent that way
 | 0x8044 | Pager names | string | a count of pagers, then a length byte and its UTF-8 name each, by index ([paging.md](paging.md) 3.1) | CPS Paging tab | `CONFIG_PAGER` |
 | 0x8045 | Channel pager | string | byte n - 1 = pager index + 1 for channel n (0: none), trimmed after the last one given ([paging.md](paging.md) 3.1) | Mode/Channel's Pager row | `CONFIG_PAGER` |
 | 0x8046 | Pager alert sound | record | a count of 1-3 tones, then each frequency and length (u16 LE), ([paging.md](paging.md) 5.2) | CPS Paging tab | `CONFIG_PAGER` |
+| 0x804B | Channel page group | string | byte n - 1 = page group + 1 for channel n (0: none, the channel's single pager), trimmed after the last one given ([paging.md](paging.md) 3.1) | Mode/Channel's Pager row | `CONFIG_PAGER` |
+| 0x8060 | Page groups | record list | 0x8060-0x809F: page group g is key 0x8060 + g, 11 bytes: a count (1-10), then ten pager indexes + 1, the unused slots 0 ([paging.md](paging.md) 3.1) | CPS Paging tab | `CONFIG_PAGER` |
 | 0x8043 | Contact MDC | string | W2WFP build: byte n - 1 = 1 for contact n of mode MDC 1200, its ID an MDC unit ID ([mdc1200.md](mdc1200.md) 3); the radio names no digital call from one | none | `CONFIG_FM` |
 | 0x1000 | Targets | record list | 0x1000-0x17FF: call targets the contact record can't hold ([channel-modes.md](channel-modes.md) 5.2) | none | a kind that uses them built |
 | 0x1800 | Target lists | record list | 0x1800-0x18FF: receive lists of targets ([channel-modes.md](channel-modes.md) 5.3) | none | a kind that uses them built |
