@@ -25,7 +25,7 @@ jobs:
     name: Host tests and editor tests
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Firmware host tests
         run: make -C tests/host -j"$(nproc)"
       - name: Settings keys agree
@@ -40,7 +40,7 @@ jobs:
     runs-on: ubuntu-24.04
     needs: tests
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
       - name: Build with the published C-SKY image
@@ -49,7 +49,7 @@ jobs:
         run: tools/docker/csky-toolchain/run.sh make BOARD=dm32
       - name: Cache the C-SKY compiler (fallback)
         if: steps.image.outcome != 'success'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/toolchains/csky-elf
           key: csky-elf-${{ hashFiles('tools/build-csky-toolchain.sh', 'platform/hrc7000/platform.toml') }}
@@ -64,7 +64,7 @@ jobs:
       - name: Build the image (fallback)
         if: steps.image.outcome != 'success'
         run: PATH="$HOME/toolchains/csky-elf/bin:$PATH" make BOARD=dm32
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: w2wfp-dm32-firmware
           # The image only, kept a day: the account's artifact storage (shared by its private repositories) filled with
@@ -78,13 +78,13 @@ jobs:
     runs-on: ubuntu-24.04
     needs: [tests, firmware]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # the version is git describe's
       # W2WFP (docs/spec/w2wfp.md 34): the CPS ships the firmware it was built with; its flasher installs and updates
       # with it, no build to choose
       - name: The firmware, from the firmware job
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: w2wfp-dm32-firmware
           path: build/fw
@@ -99,7 +99,7 @@ jobs:
         run: |
           python3 -m pip install -q -r site/requirements.txt
           python3 site/build.py --out build/site
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: w2wfp-cps-site
           path: build/site
@@ -108,7 +108,7 @@ jobs:
       # main branch and its version tags)
       # (not in a private repository: no Pages there, and the artifact would count against its storage)
       - if: (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && !github.event.repository.private
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: build/site
 
@@ -117,12 +117,12 @@ jobs:
     runs-on: windows-latest
     needs: site   # the site built on Linux (site/build.py isn't made for Windows)
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - name: The site, from the site job
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: w2wfp-cps-site
           path: desktop/app
@@ -145,7 +145,7 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npm run dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: w2wfp-cps-windows
           path: desktop/dist/*.exe
@@ -159,12 +159,12 @@ jobs:
     runs-on: macos-15
     needs: site
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - name: The site, from the site job
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: w2wfp-cps-site
           path: desktop/app
@@ -186,7 +186,7 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npm run dist:mac
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: w2wfp-cps-macos
           path: desktop/dist/*.dmg
@@ -202,7 +202,7 @@ jobs:
     permissions:
       actions: write
     steps:
-      - uses: geekyeggo/delete-artifact@v5
+      - uses: geekyeggo/delete-artifact@v6
         with:
           name: w2wfp-cps-site
           failOnError: false
@@ -216,21 +216,21 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: w2wfp-dm32-firmware
           path: fw
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: w2wfp-cps-windows
           path: cps
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: w2wfp-cps-macos
           path: cps-mac
       - name: Name the firmware
         run: cp fw/rfoundry_dm32.bin radioworks_dm32.bin
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           name: RadioWorks ${{ github.ref_name }}
           body: |
@@ -264,7 +264,7 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
 
   # Testing: one permanent place to download what a run built. The per-job artifacts above are kept a day and live under
   # the run's Summary, which is easy to miss; this refreshes a "Test build" pre-release (Releases, right of the repo)
@@ -277,15 +277,15 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: w2wfp-dm32-firmware
           path: products
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: w2wfp-cps-windows
           path: products
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: w2wfp-cps-macos
           path: products
@@ -293,7 +293,7 @@ jobs:
         run: mv products/rfoundry_dm32.bin products/radioworks_dm32.bin
       - name: What is in this build
         run: ls -l products
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           tag_name: test-build
           name: Test build
