@@ -120,8 +120,13 @@ static void test_seal(void)
 	crash_record_t r3 = fault();
 	crash_seal(&r3, &r2);
 	CHECK(r3.count == 0xFF);
-	// Seen on the screen: the next one starts over
+	// Seen on the screen: still in a row (opening the Crash Log must not undo the safe start; review 2.0.1 finding 2)
 	r.flags |= CRASH_F_SEEN;
+	crash_reseal(&r);
+	crash_seal(&r3, &r);
+	CHECK(r3.count == 2);
+	// A clean run after it (CRASH_F_RAN): the next one starts over
+	r.flags |= CRASH_F_RAN;
 	crash_reseal(&r);
 	crash_seal(&r3, &r);
 	CHECK(r3.count == 1);
@@ -165,6 +170,13 @@ static void test_store(void)
 	CHECK((store.flags & (CRASH_F_SEEN | CRASH_F_SENT)) == (CRASH_F_SEEN | CRASH_F_SENT) && crash_valid(&store));
 	crash_init();
 	CHECK(crash_last() != NULL && (crash_last()->flags & CRASH_F_SENT));	// kept across another start
+
+	// A clean run: crash_alive marks it once the start has run CRASH_CLEAN_RUN_MS, not before
+	CHECK(!(crash_last()->flags & CRASH_F_RAN));
+	crash_alive(CRASH_CLEAN_RUN_MS - 1u);
+	CHECK(!(crash_last()->flags & CRASH_F_RAN));
+	crash_alive(CRASH_CLEAN_RUN_MS);
+	CHECK((crash_last()->flags & CRASH_F_RAN) && (store.flags & CRASH_F_RAN) && crash_valid(&store));
 
 	// Cleared: gone here and at the next start
 	crash_clear();

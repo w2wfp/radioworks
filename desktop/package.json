@@ -1,18 +1,19 @@
 {
   "name": "w2wfp-radioworks-cps",
   "productName": "W2WFP RadioWorks CPS",
-  "version": "1.3.0",
+  "version": "2.0.0",
   "description": "W2WFP RadioWorks CPS: Kenwood-style programming for the Baofeng DM-32UV. Based on RadioFoundry (MIT).",
   "license": "MIT",
   "author": "W2WFP RadioWorks",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win --publish never"
+    "dist": "electron-builder --win --publish never",
+    "dist:mac": "electron-builder --mac --publish never"
   },
   "devDependencies": {
     "electron": "^33.2.0",
-    "electron-builder": "^25.1.8"
+    "electron-builder": "^26.0.0"
   },
   "build": {
     "appId": "com.w2wfp.radioworks.cps",
@@ -22,7 +23,8 @@
       "app/**/*",
       "LICENSE.txt",
       "NOTICE.md",
-      "icon.png"
+      "icon.png",
+      "icon.icns"
     ],
     "directories": {
       "output": "dist"
@@ -34,6 +36,30 @@
       ],
       "icon": "icon.ico"
     },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "category": "public.app-category.utilities",
+      "icon": "icon.icns",
+      "artifactName": "W2WFP-RadioWorks-CPS-${version}-mac-${arch}.${ext}",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "identity": null
+    },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
@@ -41,9 +67,14 @@
       "shortcutName": "W2WFP RadioWorks CPS",
       "artifactName": "W2WFP-RadioWorks-CPS-Setup-${version}.exe"
     },
+    "dmg": {
+      "title": "W2WFP RadioWorks CPS ${version}",
+      "artifactName": "W2WFP-RadioWorks-CPS-${version}-${arch}.dmg"
+    },
     "portable": {
       "artifactName": "W2WFP-RadioWorks-CPS-Portable-${version}.exe"
     },
-    "copyright": "RadioFoundry \u00a9 The RadioFoundry Authors (MIT). W2WFP changes \u00a9 W2WFP RadioWorks."
+    "copyright": "RadioFoundry \u00a9 The RadioFoundry Authors (MIT). W2WFP changes \u00a9 W2WFP RadioWorks.",
+    "afterPack": "build/adhoc-sign.js"
   }
 }

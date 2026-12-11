@@ -90,8 +90,8 @@ static bool r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
 }
 static bool r_rx_am(uint32_t hz, radio_bw_t bw)
 {
-	if (hw.am_refuse) {
-		return false;
+	if (hw.am_refuse || !board_in_band(hz, false)) {
+		return false;	// as the boards do: out of its bands, no AM (and the core falls back to FM)
 	}
 	hw.rx_hz = hz;
 	hw.am_calls++;
@@ -150,11 +150,13 @@ static void v_encode(const int16_t *pcm, uint8_t *bits) { (void)pcm; memset(bits
 static void v_decode(const uint8_t *bits, int16_t *pcm) { (void)bits; memset(pcm, 0, VOCODER_FRAME_SAMPLES * 2); }
 static const hal_vocoder_t fake_vocoder = { v_present, v_reset, v_encode, v_decode, NULL, NULL, NULL, NULL, NULL };
 
-// A band table with the air band and the broadcast band: RX-only bands below the VHF transmit band
+// A band table with the air band and the broadcast band: RX-only bands below the VHF transmit band. The air band runs to
+// RADIO_AM_HI_HZ (137 MHz), as the boards' entries do, overlapping the VHF transmit band's 136 MHz start: the core still
+// refuses to transmit there (radio_am_tx_refused)
 static const band_t bands[] = {
 	{ 136000000, 174000000, true },
 	{ 400000000, 480000000, true },
-	{ 108000000, 136000000, false },
+	{ 108000000, 137000000, false },
 	{ 65000000, 108000000, false },
 };
 static const char *const power_names[] = { "L", "M", "H" };
@@ -437,9 +439,9 @@ static void test_fm_and_dmr(void)
 	CHECK(sm.view.tx_deny == TXDENY_AM && hw.tx_calls == tx);
 	ptt(false);
 
-	req(RREQ_ZONE_POS, 5);	// Edge 136.975: still the air band (to 137 MHz exclusive)
+	req(RREQ_ZONE_POS, 5);	// Edge 136.975: still the air band (to 137 MHz exclusive), so AM and not FM
 	run(50);
-	CHECK(sm.view.am);
+	CHECK(sm.view.am && hw.am && hw.rx_hz == 136975000);
 
 	// Leaving AM: the next channel goes through rx() again
 	int rx = hw.rx_calls;
@@ -524,16 +526,33 @@ static void test_vfo_steps(void)
 
 // ---- broadcast FM through the radio core ----
 
+static void fmr(uint32_t hz)
+{
+	req(RREQ_FMR, (int32_t)hz);
+	run(50);
+}
+
+// W2WFP (w2wfp.md 47): the broadcast band is the FM radio's. A channel there (an older codeplug's) is silent and never
+// transmits; the FM radio plays the station on the broadcast receiver, and the channel comes back when it ends
 static void test_bcast_channel(void)
 {
 	start();
 	CHECK(!bc.on && bc.power_calls == 0);	// not a broadcast channel: the receiver stays off
-	int rx = hw.rx_calls;
-	req(RREQ_ZONE_POS, 6);	// WXYZ 101.100: plays on the broadcast receiver
+	req(RREQ_ZONE_POS, 6);	// WXYZ 101.100, a channel: silent
+	run(100);
+	CHECK(!sm.view.bcast && !sm.view.fmr && !bc.on && !bc.audio && !hw.audio && sm.view.state == RS_IDLE);
+	ptt(true);
+	CHECK(sm.view.tx_deny == TXDENY_BCAST && hw.tx_calls == 0);
+	ptt(false);
+
+	// The FM radio from the 2 m channel: the station on the broadcast receiver
+	req(RREQ_ZONE_POS, 2);
 	run(50);
-	CHECK(sm.view.bcast && !sm.view.bcast_fault && !sm.view.am);
+	int rx = hw.rx_calls;
+	fmr(101100000);
+	CHECK(sm.view.fmr && sm.view.bcast && !sm.view.bcast_fault && !sm.view.am);
 	CHECK(bc.on && bc.khz == 101100 && hw.rx_calls == rx);	// the channel receiver isn't retuned there
-	CHECK(sm.view.ch.mode == RADIO_MODE_FM && sm.view.tone_ok);	// the codeplug's RX tone is ignored
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM && sm.view.tone_ok && sm.view.ch.rx_only);
 	CHECK(bc.volume == RADIO_BCAST_VOLUME_FIXED);	// the fake radio has no volume to follow
 
 	// A station is listened to, not squelched: the state is RX and the audio plays whatever the signal, on the
@@ -548,25 +567,38 @@ static void test_bcast_channel(void)
 	bc.rssi = 35;	// an empty frequency's level: still RX, still playing
 	run(100);
 	CHECK(sm.view.state == RS_RX && bc.audio && !hw.audio && sm.view.rssi_dbm == 35 + RADIO_BCAST_DBUV_DBM);
+	// Never saved: a start is never on a station
+	settings_t st;
+	settings_read(&st);
+	CHECK(st.zone_pos == 2 && !st.vfo);
 
-	// Receive only, whatever the codeplug says
+	// The end: the 2 m channel back, the receiver off
+	fmr(0);
+	CHECK(!sm.view.fmr && !sm.view.bcast && !bc.on && !bc.audio && hw.rx_hz == 146520000 && sm.view.zone_pos == 2);
+
+	// PTT ends it and talks on the channel the station replaced
+	fmr(99900000);
+	CHECK(sm.view.fmr && bc.khz == 99900);
 	ptt(true);
-	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_BCAST && hw.tx_calls == 0);
+	CHECK(!sm.view.fmr && !bc.on && sm.view.state == RS_TX && hw.tx_calls > 0 && sm.view.ch.rx_hz == 146520000);
 	ptt(false);
-	CHECK(!hw.audio);
+	run(300);
 
-	// A 2 m channel: the receiver is switched off and the channel receiver tuned again
-	req(RREQ_ZONE_POS, 2);
-	run(50);
-	CHECK(!sm.view.bcast && !bc.on && !bc.audio && hw.rx_hz == 146520000 && hw.rx_calls == rx + 1);
-
-	// A DMR channel in the broadcast band plays on the broadcast receiver too, and doesn't transmit there
-	req(RREQ_ZONE_POS, 7);
+	// A DMR channel comes back DMR, and a channel step ends the FM radio
+	req(RREQ_ZONE_POS, 4);
 	run(100);
-	CHECK(sm.view.bcast && bc.on && bc.khz == 99900 && sm.view.ch.mode == RADIO_MODE_FM);
-	ptt(true);
-	CHECK(sm.view.tx_deny == TXDENY_BCAST && hw.tx_calls == 0);
-	ptt(false);
+	uint8_t mode = sm.view.ch.mode;
+	fmr(99900000);
+	CHECK(sm.view.fmr && sm.view.ch.mode == RADIO_MODE_FM);
+	fmr(0);
+	CHECK(!sm.view.fmr && sm.view.ch.mode == mode);
+	fmr(99900000);
+	req(RREQ_CH_STEP, 1);
+	run(100);
+	CHECK(!sm.view.fmr && !bc.on && sm.view.zone_pos == 5);
+	// Out of the band: refused
+	fmr(146520000);
+	CHECK(!sm.view.fmr);
 
 	// The hotspot never transmits in the broadcast band
 	CHECK(!radio_sm_hotspot_freq_ok(438500000, 101100000));
@@ -575,13 +607,28 @@ static void test_bcast_channel(void)
 static void test_bcast_dead(void)
 {
 	start();
-	bc.dead = true;		// the receiver doesn't answer: a fault, quiet, still no transmit
+	bc.dead = true;		// the receiver doesn't answer: the station plays on the channel receiver instead
+	int rx = hw.rx_calls;
+	fmr(101100000);
+	run(50);
+	CHECK(sm.view.fmr && !sm.view.bcast && sm.view.bcast_fault && !bc.on && !bc.audio);
+	CHECK(hw.rx_calls == rx + 1 && hw.rx_hz == 101100000);	// the channel receiver
+	// The station plays: its wideband FM reads as noise to the channel receiver's squelch (noise 120 here), which would
+	// never open. It is listened to, as on the broadcast receiver: RX, the speaker on, the LED off
+	CHECK(sm.view.state == RS_RX && hw.audio && (sm.view.leds & RADIO_LED_GREEN) == 0);
+	// Tried once, not on every tune: a receiver that didn't answer won't start answering
+	int pw = bc.power_calls;
+	req(RREQ_FMR_STEP, 1);
+	run(100);
+	CHECK(bc.power_calls == pw && !bc.on && hw.rx_hz == 101300000 && sm.view.state == RS_RX && hw.audio);
+	ptt(true);	// PTT ends it: the channel, not a refusal
+	CHECK(!sm.view.fmr && sm.view.tx_deny != TXDENY_BCAST);
+	ptt(false);
+	run(300);
+	// A channel in the band stays silent on the channel receiver too
 	req(RREQ_ZONE_POS, 6);
 	run(100);
-	CHECK(sm.view.bcast && sm.view.bcast_fault && !bc.on && sm.view.state == RS_IDLE);
-	ptt(true);
-	CHECK(sm.view.tx_deny == TXDENY_BCAST && hw.tx_calls == 0);
-	ptt(false);
+	CHECK(sm.view.state == RS_IDLE && !hw.audio);
 }
 
 // The broadcast step: 200 kHz between odd tenths of a MHz, from on or off that grid, or 100 kHz
@@ -602,33 +649,52 @@ static void test_bcast_step(void)
 static void test_bcast_vfo(void)
 {
 	start();
+	// The VFO doesn't tune the broadcast band: typed, it is refused
+	req(RREQ_VFO_SET, 146520000);
+	run(50);
 	req(RREQ_VFO_SET, 99900000);
 	run(50);
-	CHECK(sm.view.vfo && sm.view.bcast && bc.khz == 99900);
-	CHECK(sm.view.vfo_step_hz == 200000);	// auto: the default 200 kHz in the broadcast band
-	req(RREQ_VFO_STEP, 1);
+	CHECK(sm.view.vfo && sm.view.ch.rx_hz == 146520000 && !sm.view.bcast && !bc.on);
+	// ... and stepped down from the air band it goes past it
+	req(RREQ_VFO_SET, 118000000);
+	run(50);
+	CHECK(sm.view.am && sm.view.ch.rx_hz == 118000000);
+	for (int i = 0; i < 2000 && sm.view.ch.rx_hz >= 108000000; i++) {
+		req(RREQ_VFO_STEP, -1);
+		run(5);
+	}
+	CHECK(!radio_bcast_band(sm.view.ch.rx_hz) && !sm.view.bcast && !bc.on);
+
+	// The FM radio's steps: 200 kHz on the odd tenths by default
+	fmr(99900000);
+	CHECK(sm.view.fmr && bc.khz == 99900);
+	req(RREQ_FMR_STEP, 1);
 	run(30);
 	CHECK(sm.view.ch.rx_hz == 100100000 && bc.khz == 100100);
-	// A frequency typed in between the odd tenths is heard there; the knob takes it back to the odd ones
-	req(RREQ_VFO_SET, 90200000);
-	run(30);
-	CHECK(sm.view.bcast && bc.khz == 90200);
-	req(RREQ_VFO_STEP, 1);
+	// A frequency typed in between the odd tenths is heard there; a step takes it back to the odd ones
+	fmr(90200000);
+	CHECK(bc.khz == 90200);
+	req(RREQ_FMR_STEP, 1);
 	run(30);
 	CHECK(sm.view.ch.rx_hz == 90300000);
-	req(RREQ_VFO_SET, 90200000);
-	req(RREQ_VFO_STEP, -1);
+	fmr(90200000);
+	req(RREQ_FMR_STEP, -1);
 	run(30);
 	CHECK(sm.view.ch.rx_hz == 90100000);
-	req(RREQ_VFO_STEP, -1);
+	// Past the top: the bottom of 87.5-108 MHz, and back
+	fmr(107900000);
+	req(RREQ_FMR_STEP, 1);
 	run(30);
-	CHECK(sm.view.ch.rx_hz == 89900000);
+	CHECK(sm.view.ch.rx_hz == 87500000);
+	req(RREQ_FMR_STEP, -1);
+	run(30);
+	CHECK(sm.view.ch.rx_hz == 107900000);
 	// The 100 kHz setting, saved with the radio core's settings
 	radio_settings_t s = sm.set;
 	s.bcast_step = RADIO_BCAST_STEP_100;
 	radio_sm_set_settings(&sm, &s, now);
-	CHECK(sm.view.vfo_step_hz == RADIO_BCAST_STEP_HZ);
-	req(RREQ_VFO_STEP, 1);
+	fmr(90100000);
+	req(RREQ_FMR_STEP, -1);
 	run(30);
 	CHECK(sm.view.ch.rx_hz == 90000000 && bc.khz == 90000);
 	settings_t st;
@@ -636,48 +702,11 @@ static void test_bcast_vfo(void)
 	CHECK(st.rs_bcast_step == RADIO_BCAST_STEP_100 + 1u);
 	s.bcast_step = RADIO_BCAST_STEP_200_ODD;
 	radio_sm_set_settings(&sm, &s, now);
-	CHECK(sm.view.vfo_step_hz == 200000);
-	// A fixed VFO step (12.5 kHz for the other bands) doesn't change the broadcast step here
-	req(RREQ_VFO_STEP_SIZE, 12500);
-	run(30);
-	CHECK(sm.view.vfo_step_hz == 200000 && !sm.view.vfo_step_auto);
-	req(RREQ_VFO_STEP, 1);
-	run(30);
-	CHECK(sm.view.ch.rx_hz == 90100000);
-	req(RREQ_VFO_STEP_SIZE, 0);
-	// Down out of the broadcast band into the air band: AM there, the broadcast receiver off
-	req(RREQ_VFO_SET, 108000000);
-	run(50);
-	CHECK(sm.view.am && !sm.view.bcast && !bc.on);
-	req(RREQ_VFO_STEP, -1);
-	run(30);
-	CHECK(sm.view.ch.rx_hz == 107975000 && sm.view.bcast && !sm.view.am && bc.khz == 108000);	// the 50 kHz grid, rounded
-	ptt(true);
-	CHECK(sm.view.tx_deny == TXDENY_BCAST && hw.tx_calls == 0);
-	ptt(false);
-
-	// The DMR VFO tuned to a station: FM on the broadcast receiver, and the VFO stays FM after it
-	req(RREQ_VFO_SET, 146520000);
-	run(30);
-	req(RREQ_MODE, RADIO_MODE_DMR);
-	run(30);
-	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && !sm.view.bcast);
-	req(RREQ_VFO_SET, 99900000);
-	run(50);
-	CHECK(sm.view.bcast && bc.khz == 99900 && sm.view.ch.mode == RADIO_MODE_FM);
-	req(RREQ_MODE, RADIO_MODE_DMR);
-	run(30);
-	CHECK(sm.view.ch.mode == RADIO_MODE_FM && sm.view.bcast);
-	req(RREQ_VFO_SET, 146520000);
-	run(30);
-	CHECK(!sm.view.bcast && sm.view.ch.mode == RADIO_MODE_FM);
-	// ... and into the air band: AM
-	req(RREQ_MODE, RADIO_MODE_DMR);
-	run(30);
-	req(RREQ_VFO_SET, 121500000);
-	run(50);
-	CHECK(sm.view.am && sm.view.ch.mode == RADIO_MODE_FM);
+	// The FM radio's station never transmits, and it ends back in the VFO it started from
+	fmr(0);
+	CHECK(!sm.view.fmr && sm.view.vfo && !radio_bcast_band(sm.view.ch.rx_hz));
 }
+
 
 int main(void)
 {

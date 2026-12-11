@@ -170,7 +170,7 @@ The SFR settings (flag, bytes A and B) have no qdmr counterpart; the export leav
 `name` and `A` map to a zone and its channels. qdmr's zones have two lists, A and B, while an open-firmware zone has
 one. A zone with an empty B list imports as one zone. A zone with channels in both imports as two, `<name> A` and
 `<name> B`, which is also what `dmrconf encode` writes for this radio. The export writes each zone as an A list with an
-empty B list. A zone keeps its first 80 channels.
+empty B list. A zone keeps its first 100 channels.
 
 ### 3.6 APRS
 

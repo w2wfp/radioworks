@@ -809,6 +809,16 @@ void radio_p25_trunk_scan(const uint16_t *ids, uint8_t n)
 #endif
 }
 
+// The trunked channel's own talk group, 0 none or not trunked. Radio task
+uint16_t radio_p25_trunk_group(void)
+{
+#if CONFIG_P25_TRUNK
+	return mem != NULL && trunk ? mem->trunk.cfg.talk_group : 0;
+#else
+	return 0;
+#endif
+}
+
 bool radio_p25_trunked(void)
 {
 #if CONFIG_P25_TRUNK

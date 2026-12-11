@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { bulkColumns, channelForm, columns, parseAreaKey } from "../static/js/editor/views.js";
+import { bulkColumns, channelForm, columns, parseAreaKey, mdcArea, mdcAreaText, mdcView, mdcIdShow, mdcIdInput } from "../static/js/editor/views.js";
 import { empty } from "../static/js/codeplug/model.js";
 import { KEYS } from "../static/js/codeplug/kv.js";
 import { Grid } from "../static/js/editor/grid.js";
@@ -50,7 +50,7 @@ test("tone fields list every standard CTCSS tone and DCS code, and still take an
 	assert.equal(r.rxTone, "69.4");
 });
 
-test("an RX frequency in the air band or the broadcast band makes the channel RX only and names the band", () => {
+test("an RX frequency in the air band makes the channel RX only and names the band; the broadcast band is refused", () => {
 	const freqs = channelForm(empty(), t).find((f) => f.key === "freqs").fields;
 	const rx = freqs.find((f) => f.key === "rxHz");
 	const typed = (s) => {
@@ -58,7 +58,13 @@ test("an RX frequency in the air band or the broadcast band makes the channel RX
 		rx.parse(r, "rxHz", s);
 		return r.rxOnly;
 	};
-	assert.deepEqual(["118.1", "98.5", "136.975", "145.5", "107.9"].map(typed), [true, true, true, false, true]);
+	assert.deepEqual(["118.1", "136.975", "145.5"].map(typed), [true, true, false]);
+	// W2WFP (w2wfp.md 47): the broadcast band is refused, the radio's FM radio plays it
+	for (const v of ["98.5", "107.9"]) {
+		const r = { rxHz: 446006250, txHz: 446006250, rxOnly: false };
+		assert.equal(rx.parse(r, "rxHz", v), "editor.err.bcast");
+		assert.equal(r.rxHz, 446006250);
+	}
 	// TX goes to RX there, so no stray TX frequency stays behind; elsewhere TX is left as it was
 	const tx = (s) => {
 		const r = { rxHz: 446006250, txHz: 446006250, rxOnly: false };
@@ -262,4 +268,62 @@ test("Radio tab ARS server and IP gateway: empty is an absent key, 0 is off", ()
 	assert.deepEqual(typed(" 3100500 "), { value: 3100500 });
 	assert.deepEqual(typed("16776415"), { value: 16776415 });
 	for (const s of ["16776416", "-1", "1.5", "abc"]) assert.deepEqual(typed(s), { error: "editor.err.range 0-16776415" }, s);
+});
+
+test("the Pager row picks the channel's page codes, up to ten (paging.md 3.1)", () => {
+	const f = field("pagers");
+	assert.equal(f.type, "custom");	// a button that opens the members dialog, not a one-of-a-list select
+	assert.equal(field("pager"), undefined, "the single pager row is gone: the codes picker is the one row");
+	assert.ok(!f.show || f.show({ mode: "fm", kind: 0 }));	// an FM channel decodes the tones (paging.md 2.2)
+	assert.ok(!f.show || f.show({ mode: "dmr", kind: 0 }));	// ... and a digital call's voice (2.1)
+});
+
+test("a channel keeps the MDC setting alone: the ID a burst carries is the radio's one", () => {
+	const form = channelForm(empty(), t);
+	const mdc = form.find((f) => f.key === "mdc");
+	const rx = () => "446.00625";
+	const off = () => false;
+	assert.equal(form.find((f) => f.key === "mdcId"), undefined);	// no per-channel ID any more
+	// the setting: a transmit field's rules (RX Only, a receive-only band), and no missing arguments to noTx
+	assert.deepEqual([0, 1].map((m) => mdc.disabled({ mdc: m }, rx, off)), [false, false]);
+	assert.deepEqual([mdc.disabled({ mdc: 1 }, rx, () => true)], [true]);
+});
+
+test("MDC IDs are typed and shown as the four hexadecimal digits another radio's CPS shows (2216, not 8726)", () => {
+	assert.deepEqual(["2216", " 0a1b ", "FFFF"].map((v) => mdcArea(t)(v).value), [0x2216, 0xA1B, 0xFFFF]);
+	assert.deepEqual(["", null, "0"].map((v) => mdcArea(t)(v)), [{ value: null }, { value: null }, { value: null }]);
+	assert.ok(mdcArea(t)("10000").error);
+	assert.ok(mdcArea(t)("8726 ").error === undefined);	// four digits of this radio's own either way
+	assert.ok(mdcArea(t)("ZZZZ").error);
+	assert.equal(mdcAreaText(0x2216), "2216");
+	assert.equal(mdcAreaText(0xA1B), "0A1B");
+	assert.deepEqual([0, null].map((v) => mdcAreaText(v)), ["", ""]);
+});
+
+test("the MDC-1200 page's tick box shows the same IDs as decimal numbers (mdc1200.md 2)", () => {
+	mdcView.decimal = true;
+	try {
+		// the same number, written the other way: the hex 2216 is 8726
+		assert.equal(mdcIdShow(0x2216), "8726");
+		assert.deepEqual(["8726", " 2216 ", "65535"].map((v) => mdcIdInput(v).value), [8726, 2216, 65535]);
+		assert.deepEqual(["", null, "0"].map((v) => mdcArea(t)(v)), [{ value: null }, { value: null }, { value: null }]);
+		assert.ok(mdcArea(t)("65536").error);	// past the 16 bits a burst carries
+		assert.ok(mdcArea(t)("A1B2").error);	// the hex digits are the other view's
+		assert.equal(mdcAreaText(8726), "8726");
+	} finally {
+		mdcView.decimal = false;
+	}
+	// and back: the codeplug held 8726 all along
+	assert.equal(mdcAreaText(8726), "2216");
+	assert.equal(mdcArea(t)("8726").value, 0x8726);
+});
+
+// W2WFP paging (paging.md 3): a channel of any mode or kind gets the Pager row, not only FM (a P25 trunked talk group
+// pages over its calls' voice; the row was hidden there, so a P25 page could not be set up)
+test("channel form: the Pager row on every channel", () => {
+	const m = empty();
+	const f = channelForm(m, (k) => k).find((x) => x.key === "pagers");
+	assert.ok(f, "the form has the row");
+	for (const r of [{ mode: "fm" }, { mode: "dmr" }, { mode: "dmr", kind: 3, params: {} }, { mode: "dmr", kind: 4, params: {} }])
+		assert.ok(!f.show || f.show(r), JSON.stringify(r));
 });

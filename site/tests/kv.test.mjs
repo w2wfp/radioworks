@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 
 import { CodeplugImage, REGIONS, EDITOR_REGIONS, SETTINGS_AREA } from "../static/js/codeplug/image.js";
 import {
-	KV_ADDR, KV_SIZE, KEY, ID_MAX, decodeArea, encodeArea, getValue, setValue, deleteValue, getKey, keyValue, keyValid, idValue, putArea, putKeys, areaForWrite, KEYS,
+	KV_ADDR, KV_SIZE, KV_CONT, KEY, ID_MAX, decodeArea, encodeArea, encodeSectors, getValue, setValue, deleteValue, getKey, keyValue, keyValid, idValue, putArea, putKeys, areaForWrite, KEYS,
 } from "../static/js/codeplug/kv.js";
 import { decode, encode, empty, validate } from "../static/js/codeplug/model.js";
 import { CpsSerial, writeRanges } from "../static/js/codeplug/transport.js";
@@ -276,11 +276,11 @@ test("general settings: validation of the area's IDs", () => {
 });
 
 test("the editor reads and writes the settings area with a radio; qdmr's ranges stay qdmr's", async () => {
-	assert.deepEqual(SETTINGS_AREA, [0xE000, 0xF000]);
-	assert.ok(!REGIONS.some(([a, b]) => a < 0xF000 && b > 0xE000));
-	assert.ok(EDITOR_REGIONS.some(([a, b]) => a === 0xE000 && b === 0xF000));
+	assert.deepEqual(SETTINGS_AREA, [0xE000, 0x10000], "the area and its continuation");
+	assert.ok(!REGIONS.some(([a, b]) => a < 0x10000 && b > 0xE000));
+	assert.ok(EDITOR_REGIONS.some(([a, b]) => a === 0xE000 && b === 0x10000));
 	assert.ok(EDITOR_REGIONS.every(([a], i) => i === 0 || EDITOR_REGIONS[i - 1][1] <= a), "in address order");
-	assert.ok(writeRanges().some(([a, b]) => a === 0xE000 && b === 0xF000));
+	assert.ok(writeRanges().some(([a, b]) => a <= 0xE000 && b >= 0x10000));
 
 	const start = withArea([e(0x7001, 1), e(KEY.ipGateway, 7, 0, 0, 0)]);
 	const radio = new FakeCpsRadio({ board: "TEST-RADIO", image: start.bytes });
@@ -361,14 +361,14 @@ test("settings area: an edit sends only the keys it changed, onto the radio's ar
 	const base = withArea([e(KEY.arsServer, 100, 0, 0, 0), e(KEY.ipGateway, 5, 0, 0, 0), e(0x7001, 1)]);
 	// since then the radio's menu set the gateway, a later firmware changed its key and added one
 	const radio = withArea([e(0x7002, 9, 9), e(KEY.arsServer, 100, 0, 0, 0), e(KEY.ipGateway, 6, 0, 0, 0), e(0x7001, 2)]);
-	radio.bytes.subarray(KV_ADDR + 12, KV_ADDR + 16).set([0, 0xF0, 0, 0]);	// and named a continuation
+	radio.bytes.subarray(KV_ADDR + 12, KV_ADDR + 16).set([4, 3, 2, 1]);	// and a link this editor doesn't know
 	const edited = base.clone();
 	assert.ok(putKeys(edited.bytes, { arsServer: 300 }));
 	areaForWrite(edited.bytes, radio.bytes, base.bytes);
 	// only the ARS server is the edit's: the rest is the radio's, in the radio's order, its header kept
 	assert.deepEqual(decodeArea(edited.bytes).entries, [
 		e(0x7002, 9, 9), { key: KEY.arsServer, value: idValue(300) }, e(KEY.ipGateway, 6, 0, 0, 0), e(0x7001, 2)]);
-	assert.deepEqual([...area(edited).subarray(12, 16)], [0, 0xF0, 0, 0]);
+	assert.deepEqual([...area(edited).subarray(12, 16)], [4, 3, 2, 1]);
 	// a key the edit removed is removed from the radio's; one it added is added
 	const cleared = base.clone();
 	assert.ok(putKeys(cleared.bytes, { ipGateway: null }));
@@ -387,8 +387,11 @@ test("settings area: an edit sends only the keys it changed, onto the radio's ar
 	const sent = whole.clone();
 	areaForWrite(sent.bytes, blank.bytes, base.bytes);
 	assert.deepEqual(area(sent), area(whole));
-	// the radio's keys and the edit's don't fit together: refused, not cut
-	const full = withArea([e(0x7003, ...new Uint8Array(KV_SIZE - 16 - 4 - 8))]);
+	// the radio's keys and the edit's don't fit together, the continuation full too: refused, not cut
+	const full = CodeplugImage.blank();
+	const fill = encodeSectors([e(0x7003, ...new Uint8Array(KV_SIZE - 16 - 4 - 8)), e(0x7004, ...new Uint8Array(KV_SIZE - 16 - 4 - 8))]);
+	full.bytes.subarray(KV_ADDR, KV_ADDR + KV_SIZE).set(fill.area);
+	full.bytes.subarray(KV_CONT, KV_CONT + KV_SIZE).set(fill.cont);
 	assert.throws(() => areaForWrite(added.bytes, full.bytes, none.bytes), RangeError);
 });
 
@@ -446,4 +449,26 @@ test("general settings: the signaling tone records, absent until set", () => {
 	assert.equal(validate(m).filter((p) => p.code === "sig_range" && p.field === "sigEnd").length, 1);
 	const bad = decode(encode(m)).general;
 	assert.equal(bad.sigEnd, null, "a value out of range is not written");
+});
+
+// The continuation (codeplug-settings.md 2.4): 500 talkgroup channels' tags, past the area into the next sector
+test("settings area: past 4 KB the entries go on in the continuation, and read back in order", () => {
+	const tags = Array.from({ length: 500 }, (_, i) => e(0x0400 + i, 1, 0, i & 0xFF, i >> 8, 1, 9, 9, 9, 9, 9));
+	const img = CodeplugImage.blank();
+	assert.ok(putArea(img.bytes, tags));
+	const a = area(img), c = img.bytes.subarray(KV_CONT, KV_CONT + KV_SIZE);
+	assert.deepEqual([...a.subarray(12, 16)], [0, 0xF0, 0, 0], "the area names its continuation");
+	assert.deepEqual([...c.subarray(0, 4)], [0x52, 0x46, 0x4B, 0x56]);
+	assert.deepEqual(decodeArea(img.bytes).entries, tags);
+	// a reader of the area alone: its own keys, never a wrong value
+	const alone = img.clone();
+	alone.bytes.subarray(KV_ADDR + 12, KV_ADDR + 16).fill(0);
+	const own = decodeArea(alone.bytes).entries;
+	assert.ok(own.length > 250 && own.length < 500 && own.every((x, i) => x.key === 0x0400 + i));
+	// back under 4 KB: the link goes and the continuation is erased
+	assert.ok(putArea(img.bytes, tags.slice(0, 100)));
+	assert.deepEqual([...area(img).subarray(12, 16)], [0, 0, 0, 0]);
+	assert.ok(c.every((x) => x === 0xFF));
+	assert.deepEqual(decodeArea(img.bytes).entries, tags.slice(0, 100));
+	assert.throws(() => encodeArea(tags), RangeError, "the area alone can't take them");
 });

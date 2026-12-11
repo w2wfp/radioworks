@@ -218,7 +218,7 @@ uint32_t ui_svc_feat_radio(void)
 	return (CONFIG_SCAN ? UI_FEAT_SCAN : 0) | (CONFIG_DMR_ROAMING ? UI_FEAT_ROAMING : 0) |
 	       (motor ? UI_FEAT_VIBRATE : 0) | (radio_volume_soft() ? UI_FEAT_VOLUME : 0) |
 	       (knob ? UI_FEAT_VOLUME_KNOB : 0) |
-	       (radio_bcast_capable() ? UI_FEAT_BCAST : 0) | (CONFIG_POSITION && board_has_gps() ? UI_FEAT_GPS : 0) |
+	       (CONFIG_BCAST_FM && (board.caps & CAP_BCAST_FM) != 0 ? UI_FEAT_BCAST : 0) | (CONFIG_POSITION && board_has_gps() ? UI_FEAT_GPS : 0) |
 	       (ref_trim_available() ? UI_FEAT_REF_TRIM : 0) |
 #if CONFIG_P25
 	       (radio_p25_fits() ? UI_FEAT_P25 : 0) |
@@ -498,6 +498,21 @@ void ui_svc_apply(uint8_t id, int32_t value)
 	case UI_SET_MIC_GAIN:		// the board's gain (FM and DMR) or DMR's sample scaling (radio/mic_gain.h)
 		apply_mic_gain(value, ui_svc_setting_get(UI_SET_MIC_AGC) != 0);
 		return;
+	// W2WFP (w2wfp.md 36.4): a mode's own Mic gain (FM, DMR, NXDN, P25). With the vocoder's AGC on, DMR's and NXDN's are
+	// the board's level as the radio's own is (the AGC sets the level)
+	case UI_SET_MIC_GAIN_FM:
+	case UI_SET_MIC_GAIN_DMR:
+	case UI_SET_MIC_GAIN_NXDN:
+	case UI_SET_MIC_GAIN_P25: {
+		int32_t step = value;
+		if (CONFIG_DMR && (id == UI_SET_MIC_GAIN_DMR || id == UI_SET_MIC_GAIN_NXDN) &&
+		    ui_svc_setting_get(UI_SET_MIC_AGC) != 0) {
+			step = (int32_t)MIC_GAIN_UNITY;
+		}
+		radio_set_mic_gain_for((uint8_t)(id - UI_SET_MIC_GAIN_FM), (uint8_t)(step > (int32_t)MIC_GAIN_STEPS
+										     ? (int32_t)MIC_GAIN_STEPS : step));
+		return;
+	}
 	// W2WFP audio (w2wfp.md 36)
 	case UI_SET_W2_MIC_SENS:
 		radio_set_mic_sens((uint8_t)v16);

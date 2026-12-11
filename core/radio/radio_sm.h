@@ -13,6 +13,12 @@
 #include "radio/morse.h"
 #include "radio/radio_cwid.h"
 #include "radio/beep.h"	// beep_seg_t
+#if CONFIG_PAGER
+#include "radio/pager.h"	// PAGER_STEPS_MAX
+#endif
+#if CONFIG_MDC
+#include "mdc/mdc1200.h"	// mdc_gen_t, the burst a transmission keys (MDC is on without the pager too)
+#endif
 #include "radio/sigtone.h"	// SIG_STEPS
 #if CONFIG_APRS
 #include "aprs/aprs.h"
@@ -173,6 +179,9 @@ typedef enum {
 	RREQ_BEEP,		// arg: beep_t, arg2: delay in ms (0 = now)
 	RREQ_TONE_BURST,	// arg: 1 on, 0 off; arg2: the burst's longest time in ms (0 = until off or the TX time-out)
 	RREQ_TONE_BURST_KEY,	// arg: 1 down, 0 up; at least RADIO_BURST_MIN_MS
+	RREQ_PAGE,		// W2WFP a page to send (radio/pager.h): arg and arg2 the tones, each Hz in bits 31:16 and ms in 15:0
+	RREQ_FMR,		// W2WFP FM radio: arg = the station's Hz, 0 = end it (w2wfp.md 47)
+	RREQ_FMR_STEP,		// W2WFP FM radio: arg = +1 / -1, one broadcast step
 	RREQ_SETTINGS,		// radio_task.c: the pending settings were copied with radio_sm_set_settings
 	RREQ_POWER_OFF,		// switching off: ARS deregistration (radio_power_off_busy until done); arg 1 = canceled
 	RREQ_RELOAD,		// the settings' preferences changed: read them again (codeplug changes are noticed alone)
@@ -311,6 +320,8 @@ typedef struct {
 	uint8_t ptt_gate;
 	uint32_t ptt_gate_ms;
 	uint16_t ptt_delay_ms;		// the codeplug's PTT hold delay (CODEPLUG_KEY_W2_PTT_DELAY), 0 = none
+	bool press_toned;		// W2WFP: the press tone already played on the speaker before this key-up (ptt_down then leaves it
+					// alone: a board that closes the speaker's PCM route while it transmits can't play it again)
 	uint8_t w2_fm_mode;		// NXDN 4800 transmit through the FM path (CODEPLUG_KEY_W2_NXDN_FM)
 	uint16_t w2_fm_amp;		// its outer symbol's PCM (CODEPLUG_KEY_W2_NXDN_FM_AMP), 0 = default
 	bool w2_fm_tx;			// such a transmission runs
@@ -339,6 +350,13 @@ typedef struct {
 #endif
 #if CONFIG_BCAST_FM
 	bool bcast_on;			// the broadcast receiver is powered (radio_bcast.h)
+	bool bcast_missing;		// it didn't answer: the band is heard on the channel receiver from then on (bcast_tune)
+#if CONFIG_BCAST_FM
+	// W2WFP FM radio (w2wfp.md 47): what view.ch was before the station, put back when it ends
+	channel_t fmr_ch;
+	bool fmr_vfo;
+	uint8_t fmr_base_mode;
+#endif
 	int8_t bcast_audio_out;		// last board.bcast audio / volume sent, -1 = not yet
 	int8_t bcast_volume_out;
 #endif
@@ -356,6 +374,11 @@ typedef struct {
 	uint8_t wake_seen;		// dmr_call_view_t.wake_sent last seen
 	bool led_timed;			// a timed signal was showing at the last outputs(): the tick keeps calling it
 	bool hotspot;			// hotspot mode: the host link owns the modem
+	// A safe start (crash-log.md): a crash that repeated, or the safe start key held at power-on. The VFO on its default,
+	// saved at once so the position that crashed is gone for good; this release's two engines stay off, a channel's
+	// page bank and a Capacity Plus system, so a fault in either cannot keep the radio from starting. The next start is
+	// a normal one
+	bool safe_start;
 #if CONFIG_AIR
 	// An air-framed mode (P25, NXDN; radio_air.h)
 	bool air_tx;			// a transmission runs in the engine (from prepare until it is done and cleared)
@@ -455,11 +478,33 @@ typedef struct {
 	bool burst_keyed;		// the 1750 Hz burst keyed the transmitter (not PTT)
 	uint32_t burst_end_ms;		// the burst ends by itself at this time (RREQ_TONE_BURST arg2), 0 = no limit
 	uint32_t roger_ms;		// start of the roger beep's current step (the end tone's, sigtone.h), 0 = none
+#if CONFIG_PAGER
+	bool page_on;			// W2WFP a page is going out: its tones are keyed one after the other
+	bool page_keyed;		// the page keyed the transmitter (not PTT)
+	uint8_t page_n, page_step;	// its tones, and the one sounding
+	beep_seg_t page_seg[PAGER_STEPS_MAX];
+	pager_gen_t page_gen;		// the page as PCM, while it goes out through the board's FM transmit path
+	bool page_pcm;			// the page above is keyed by that path: page_poll waits for it to finish
+	uint32_t page_at_ms;		// when the sounding tone started
+	uint16_t page_gap_ms;		// the silence between its tones (key 0x8048; paging.md 3)
+	uint16_t page_delay_ms;		// the silence before the first (0x8049)
+	uint8_t page_sidetone;		// play the page through the speaker as it goes out (0x804A)
+	uint8_t page_side_n;		// the page went out: its page_seg steps, played as the sidetone once the carrier is down
+#endif
 #if CONFIG_SIG_TONES
 	uint8_t roger_n, roger_i;	// its steps and the one sounding
 	bool roger_lead;		// the tone running is the start tone on air (PTT is down): it ends with the microphone live
 	beep_seg_t roger_seg[SIG_STEPS];
 #endif
+#endif
+#if CONFIG_MDC
+	uint16_t mdc_id;		// W2WFP the radio's MDC-1200 unit ID (key 0x803C), 0 = none: every burst carries it
+	uint8_t mdc_mode;		// the channel's burst: 0 off, 1 on PTT press, 2 on release, 3 both (0x803D)
+	uint8_t mdc_tx;			// 0 none, 1 the press burst playing, 2 the release one
+	bool mdc_rel_done;		// the release burst has gone out for this transmission
+	bool mdc_skip;			// a page's own tones hold the start: no burst under them
+	uint8_t mdc_sidetone;		// a short beep after the release burst (key 0x8047; mdc1200.md 2)
+	mdc_gen_t mdc_gen;		// the burst being played (mdc/mdc1200.h)
 #endif
 #if CONFIG_DTMF
 	bool dtmf_held;			// the key of the digit sounding (view.dtmf) is still down
@@ -603,6 +648,11 @@ typedef struct {
 	uint32_t t3_tune_ms;
 	uint8_t t3_send_burst[1 + T3_UDT_BLOCKS_MAX][T3_CSBK_BYTES];
 	uint32_t t3_now;		// the clock at the last t3_tick (for the data service's start, which has none)
+	// A Capacity Plus system (docs/spec/dmr-capacity-plus.md): the follower engine on this channel, never beside t3_on
+	bool cp_on;
+	uint8_t cp_sys;		// the system record it runs
+	uint8_t cp_slot;		// the timeslot of the last burst (0 = either)
+	uint32_t cp_slc_n;	// the stack's short LC count handed to the engine
 #endif
 #if CONFIG_DMR_ROAMING
 	roam_t roam;
@@ -664,10 +714,27 @@ typedef struct {
 extern radio_t3_view_t radio_t3v;
 void radio_sm_t3_brief(radio_sm_t *sm);
 #endif
+#define RADIO_SAFE_AFTER_CRASHES	2u	// crashes in a row of this build (no clean run between), before a safe start
+// Whether this start is a safe one, decided before radio_sm_init: it starts on the build's own VFO, never restores the
+// saved channel or VFO, and saves its own position at once, so a frequency that crashes the radio cannot crash the
+// start that is meant to escape it, nor come back at the next one
+void radio_sm_boot_safe(bool safe);
+// The safe start key: the board's last side key (board.side_keys) held at power-on without PTT, so the bootloader's
+// combination is never mistaken for it. keys: board.input->scan() at the radio's start. A rescue that needs no crash
+// record at all (docs/spec/crash-log.md)
+bool radio_boot_key_safe(uint32_t keys);
 void radio_sm_init(radio_sm_t *sm, uint32_t now_ms);
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);
 // Every RADIO_POLL_MS: status, squelch, audio, LEDs, TX time-out
 void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms);
+
+// W2WFP: what the last page went out on, for the Diagnostics screen (paging.md 7): pcm 1 when the board's FM transmit
+// path played it (the level another radio decodes), 0 when the quiet tone generator did; segs its silence/tone steps
+void radio_sm_page_stats(uint8_t *pcm, uint8_t *segs, uint32_t *count);
+void radio_sm_page_tones(uint16_t *a_hz, uint16_t *b_hz);
+// W2WFP: the channel the pager was last loaded for and the pager index its settings gave it (0: the channel has none)
+void radio_sm_pager_loaded(uint16_t *ch, uint8_t *idx);
+
 
 // Every RADIO_TICK_MS: the DMR call stack (poll, PTT keying, TX done, the DMR view). Nothing without CONFIG_DMR
 void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms);

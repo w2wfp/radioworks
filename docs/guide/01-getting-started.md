@@ -9,7 +9,7 @@
 
 - A **Baofeng DM-32UV**.
 - Its **USB programming cable**. The radio has no USB port of its own, so the cable is the only way in.
-- A **Windows computer**. A Mac or Linux computer works too if you use the browser version (Chrome or Edge).
+- A **Windows computer** or a **Mac**. Linux works too with the browser version (Chrome or Edge).
 - About **15 minutes** the first time.
 
 ## Step 1: Get the programming software (CPS)
@@ -19,10 +19,25 @@ Pick one:
 | | How | Good for |
 |---|---|---|
 | **Windows program** | Download **W2WFP RadioWorks CPS** from [Releases](https://github.com/w2wfp/radioworks/releases/latest). **Setup** installs it with a desktop icon. **Portable** runs without installing | Most people |
-| **Browser** | Open [w2wfp.github.io/radioworks](https://w2wfp.github.io/radioworks/) in Chrome or Edge | Mac, Linux, or a computer where you can't install programs |
+| **Mac program** | From the same Releases page: the **arm64** `.dmg` (or `.zip`) for an Apple silicon Mac (M1 and later), the **x64** one for an Intel Mac. Open it and drag the program to Applications. Apple menu > About This Mac says which: Chip Apple M1 or later is arm64 | Macs |
+| **Browser** | Open [w2wfp.github.io/radioworks](https://w2wfp.github.io/radioworks/) in Chrome or Edge | Linux, or a computer where you can't install programs |
 
-Both do the same things. The Windows program is not signed yet, so Windows may warn you the first time. Click
-**More info**, then **Run anyway**.
+All three do the same things. The programs are not signed with a paid certificate yet, so the computer warns you the
+first time:
+
+- **Windows:** click **More info**, then **Run anyway**.
+- **Mac:** open the program once; macOS says it can't check it. Click **Done**, open **System Settings > Privacy &
+  Security**, scroll down and click **Open Anyway** next to W2WFP RadioWorks CPS, then confirm. After that it opens
+  normally. (On macOS 15 a right-click and **Open** no longer offers this.)
+- **Mac, a `.zip` test build** (made off a Mac, so not signed): macOS calls it **damaged**. Unzip it, drag the program to
+  Applications, then in **Terminal** run these two lines once and open it as above:
+
+  ```
+  xattr -cr "/Applications/W2WFP RadioWorks CPS.app"
+  codesign --force --deep --sign - "/Applications/W2WFP RadioWorks CPS.app"
+  ```
+
+  The first clears the download mark, the second signs it for this Mac only (no Apple account needed).
 
 ## Step 2: Put RadioWorks on the radio
 

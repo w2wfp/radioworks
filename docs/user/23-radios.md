@@ -475,7 +475,8 @@ A 240 x 320 color screen. RadioFoundry uses its full resolution, with smooth (an
 - While APRS listens, FM on the APRS frequency plays through a different audio path, which may sound different.
 - Air band and FM broadcast receive
   ([Air band and FM broadcast](07-channels-zones-vfo.md#air-band-and-fm-broadcast)) are built in but not checked on
-  the radio yet. Broadcast covers 65 to 108 MHz.
+  the radio yet. Broadcast covers 65 to 108 MHz. The radio's own broadcast tuner (a second chip on PTB25 / PTB26)
+  has never answered: when it doesn't, the band is heard on the main receiver instead.
 - No VOX yet: the board code that reads the microphone level isn't written.
 - Audio linking (USRP) carries DMR only: the FM transmit path from the processor isn't written.
 - No beeps while transmitting: the radio's beep path would put them on the air. A beep still playing when the

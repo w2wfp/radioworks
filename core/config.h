@@ -142,6 +142,9 @@
 #ifndef CONFIG_DEBUGLINK
 #define CONFIG_DEBUGLINK		CONFIG_HOSTLINK
 #endif
+#ifndef CONFIG_DMR_RX_LOG
+#define CONFIG_DMR_RX_LOG		0	// W2WFP: the DMR receive log on the debug link (debuglink_dmrlog.c)
+#endif
 #ifndef CONFIG_SATELLITE_TLE
 #define CONFIG_SATELLITE_TLE		0
 #endif
@@ -249,6 +252,9 @@
 #define W2_SUPPORT_URL		"ko-fi.com/w2wfp"
 #endif
 // W2WFP display styles Tactical and Modern (docs/spec/w2wfp.md 30): off unless a board's config.mk turns it on
+#ifndef CONFIG_W2_STYLE_STANDARD
+#define CONFIG_W2_STYLE_STANDARD	1	// W2WFP: Standard among the display styles (else Tactical and Modern only)
+#endif
 #ifndef CONFIG_W2_STYLES
 #define CONFIG_W2_STYLES		0
 #endif
@@ -271,11 +277,25 @@
 #ifndef CONFIG_SIG_TONES
 #define CONFIG_SIG_TONES		CONFIG_BEEP
 #endif
+// Two-tone / QCII paging (docs/spec/paging.md): the decoder on the received audio, the pager record and the alert.
+// A page's steps are the beep engine's and a page sent is an FM transmit tone, so a build without BEEP or FM_TX_TONES
+// has no pager either
+#ifndef CONFIG_PAGER
+#define CONFIG_PAGER			(CONFIG_BEEP && CONFIG_FM_TX_TONES)
+#endif
+// MDC-1200 (docs/spec/mdc1200.md): the burst keyed at a PTT press or release, and the decoder on the received FM audio.
+// An FM feature, so a build without FM has none of it
+#ifndef CONFIG_MDC
+#define CONFIG_MDC			CONFIG_FM
+#endif
 #if CONFIG_SIG_TONES && !CONFIG_BEEP
 #error "CONFIG_SIG_TONES needs CONFIG_BEEP"
 #endif
 #ifndef CONFIG_FM_TX_TONES
 #define CONFIG_FM_TX_TONES		CONFIG_FM
+#endif
+#if CONFIG_PAGER && (!CONFIG_BEEP || !CONFIG_FM_TX_TONES)
+#error "CONFIG_PAGER needs CONFIG_BEEP and CONFIG_FM_TX_TONES"
 #endif
 #ifndef CONFIG_DTMF
 #define CONFIG_DTMF			CONFIG_FM
@@ -494,6 +514,9 @@
 #endif
 #if CONFIG_DEBUGLINK && !CONFIG_HOSTLINK
 #error "CONFIG_DEBUGLINK needs CONFIG_HOSTLINK"
+#endif
+#if CONFIG_DMR_RX_LOG && !CONFIG_DEBUGLINK
+#error "CONFIG_DMR_RX_LOG needs CONFIG_DEBUGLINK"
 #endif
 #if CONFIG_SATELLITE_TLE && !CONFIG_DEBUGLINK
 #error "CONFIG_SATELLITE_TLE needs CONFIG_DEBUGLINK"

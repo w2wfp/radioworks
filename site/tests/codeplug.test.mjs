@@ -15,7 +15,7 @@ import { CodeplugImage, CODEPLUG_SPAN } from "../static/js/codeplug/image.js";
 import { decode, encode, empty, remove, validate, newChannel, newContact, refNumber, listenBand } from "../static/js/codeplug/model.js";
 import { getTone, putTone, parseTone, parseFreq, mhz, getCoord, coordBytes, putName, getName, nameBytes } from "../static/js/codeplug/fields.js";
 import * as iddb from "../static/js/codeplug/iddb.js";
-import { blankChannel, decodeChannel, encodeChannel } from "../static/js/codeplug/records.js";
+import { blankChannel, decodeChannel, encodeChannel, ZONE_DATA, ZONE_LAYOUT, ZONE_EXT } from "../static/js/codeplug/records.js";
 import { targets } from "../static/js/flasher/restore.js";
 
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
@@ -213,6 +213,49 @@ test("an edit rewrites only what changed", () => {
 	assert.ok(diff.length > 0 && diff.length <= 2, `changed bytes: ${diff.length}`);
 });
 
+test("a 16-channel zone table is written at its own record size, and keeps its layout marker", () => {
+	// The older layout: 68 records of 0x30 (name + 16 channel numbers) at 0x8030, its marker 0x806F the last byte of
+	// the second zone's name. Writing them 0xB0 apart (the 80-channel record) scrambled every zone after the first
+	const img = CodeplugImage.blank();
+	img.bytes[ZONE_LAYOUT] = 0xFF;	// not 0x00-0x04: the radio reads 16 channels per zone
+	const m = decode(img);
+	for (let i = 0; i < 20; i++) m.channels.push(newChannel({ name: `CH${i + 1}`, rxHz: 446006250, txHz: 446006250 }));
+	m.zones.push({ name: "Zone One", channels: m.channels.slice(0, 6) });
+	m.zones.push({ name: "Zone Two", channels: m.channels.slice(0, 20) });	// more than a 0x30 record holds
+	m.zones.push({ name: "Zone Three", channels: m.channels.slice(0, 3) });
+	const out = encode(m);
+	const back = decode(out);
+	assert.equal(out.bytes[ZONE_LAYOUT], 0xFF, "the layout marker stays 0xFF");
+	// 16 in its record, then the extension's 20: a zone of 20 keeps all of them
+	assert.deepEqual(back.zones.map((z) => [z.name, z.channels.length]), [["Zone One", 6], ["Zone Two", 20], ["Zone Three", 3]]);
+	assert.equal(getName(out.bytes.subarray(ZONE_DATA + 48, ZONE_DATA + 48 + 16), 0, 16), "Zone Two", "zone 2 sits in record 1");
+	// the radio's own view of it agrees (tests/host/cpsSim reads the image), and a second save changes nothing
+	assert.equal(simDetail(out), detail(back));
+	const again = encode(decode(out));
+	assert.deepEqual([...again.bytes], [...out.bytes]);
+});
+
+test("a zone holds 100 channels: 80 in the stock record, 20 in its extension", () => {
+	const m = empty();
+	for (let i = 0; i < 100; i++) m.channels.push(newChannel({ name: `CH${i + 1}`, rxHz: 446006250, txHz: 446006250 }));
+	m.zones.push({ name: "Full", channels: [...m.channels] });
+	const out = encode(m);
+	const back = decode(out);
+	assert.deepEqual(back.zones.map((z) => [z.name, z.channels.length]), [["Full", 100]]);
+	// The stock record still reads whole in another tool: its name and its 80 channel numbers, 1..80
+	const rec = out.bytes.subarray(ZONE_DATA, ZONE_DATA + 16 + 160);
+	const at = (a) => out.bytes[a] | (out.bytes[a + 1] << 8);
+	assert.equal(getName(rec, 0, 16), "Full");
+	assert.deepEqual([at(ZONE_DATA + 16), at(ZONE_DATA + 16 + 2 * 79)], [1, 80]);
+	// ... and channels 81..100 are the extension's
+	assert.deepEqual([at(ZONE_EXT), at(ZONE_EXT + 2 * 19)], [81, 100]);
+	// The radio reads the zone with all 100 (tests/host/cpsSim), and a second save changes nothing
+	assert.match(simDetail(out), /zone 0 "Full":( 1( [0-9]+)*)/);
+	assert.equal(simDetail(out), detail(back));
+	const again = encode(decode(out));
+	assert.deepEqual([...again.bytes], [...out.bytes]);
+});
+
 test("deleting records clears every reference to them", () => {
 	const m = decode(encode(rich()));
 	const tg91 = m.contacts.find((c) => c.id === 91);
@@ -232,7 +275,7 @@ test("validation finds the problems the radio would refuse", () => {
 	m.channels[0].rxHz = 0;
 	m.channels[1].txTone = "12";
 	m.contacts[0].id = 0;
-	m.zones[0].channels = Array(81).fill(m.channels[0]);
+	m.zones[0].channels = Array(101).fill(m.channels[0]);
 	const codes = validate(m).filter((p) => p.level === "error").map((p) => p.code).sort();
 	assert.deepEqual(codes, ["bad_freq", "bad_tone", "id_range", "too_many"]);
 });

@@ -478,7 +478,7 @@ ground. Whether F1/F2 are routed anywhere on the DM-32UV board is unknown (3.11)
 | 0x14 / 0x15 / 0x16 | PTA20 / 21 / 22 | Data flash SCLK / MOSI / MISO (SPI0 master) | — | IO_DIPLEX1 bits 8:3 = 0 |
 | 0x17 | PTA23 | SPI1 CSN0 | — | unused |
 | 0x18 | PTA24 | FD6818 chip select | out | low = selected |
-| 0x19 / 0x1A | PTA25 / 26 | RDA5807M broadcast FM receiver SDIO / SCLK | — | not used by any firmware seen |
+| 0x19 / 0x1A | PTA25 / 26 | RDA5807M broadcast FM receiver SDIO / SCLK | — | not used by any firmware seen; found there on the bench (chip ID 0x5804, W2WFP 1.9.15) |
 | 0x20 | PTB0 | Green LED | out | high = on; color checked on a radio at bring-up (measured) |
 | 0x21 | PTB1 | Red LED | out | high = on; color checked on a radio at bring-up (measured) |
 | 0x22 | PTB2 | VHF LNA / RX supply (R5_V) | out | high = on |
@@ -1052,10 +1052,10 @@ audio fed into the C7000's audio path. Bring-up check 11 decides between them.
 | A2 | Which speaker source (0x2F level) carries FD6818 AF? | answered: 0x2F = 1 (measured, FM receive) |
 | A3 | AM filter bandwidth (0x43) and AGC (0x13) for AM | the radio's own set-up (below) gives them; 11 checks a strong and a weak station with it. Open: what 0x4A and the fields of 0x13 are, and the gain loop's tick |
 | A4 | The 0x67 reading in AM on an empty channel and on a carrier, with the AM set-up (the squelch's scale) | 11: signal generator at -100 and -60 dBm, read 0x67, 0x13 and `rssi` on the debug link |
-| B1 | Is the RDA5807M really at PTA25 / PTA26, and does it answer at 0x11? | 11: chip ID 0x58xx over the debug link probe |
-| B2 | Its reference clock (32.768 kHz crystal or a clock signal; 0x02 CLK_MODE, RCLK_DIRECT) | 11: tune a known station with each setting |
+| B1 | Is the RDA5807M really at PTA25 / PTA26, and does it answer at 0x11? | answered: yes. The bench check (bring-up 11.1, 2026-12-07) read ID 0x5804 on PTA25 SDA / PTA26 SCL, nothing on the swapped pair or I2C0; it tuned 88.7 MHz at RSSI 44, stereo, and seeked |
+| B2 | Its reference clock (32.768 kHz crystal or a clock signal; 0x02 CLK_MODE, RCLK_DIRECT) | answered: the driver's default setting tunes stations on frequency (88.7 MHz, `S`, stereo) |
 | B3 | Pull-up on SDA (or the pin's own pull) | 11: the chip ID read fails without one |
-| B4 | Where its audio goes (into the amplifier directly, through 0x2F, or into the codec) and whether its supply is switched by a GPIO | 11: listen with each speaker path set |
+| B4 | Where its audio goes (into the amplifier directly, through 0x2F, or into the codec) and whether its supply is switched by a GPIO | answered: the speaker plays it with the chip un-muted and the amplifier on (`dm32_bcast_audio`, AMP_BCAST); its supply is always on (no enable line needed). 1.9.15 sets `board.bcast` again and the FM radio screen plays on it |
 | B5 | Antenna for broadcast (the main antenna through the VHF path, or the headset cable) | 11: compare stations with and without a headset |
 
 #### The radio's own air band set-up
@@ -1064,7 +1064,7 @@ From the radio's firmware (code read, not measured):
 
 | Item | Value |
 |---|---|
-| When | the RX frequency is in 108.000 MHz (inclusive) to 136.000 MHz (exclusive). AM is chosen by the frequency alone; no channel field |
+| When | the RX frequency is in 108.000 MHz (inclusive) to 137.000 MHz (exclusive), `RADIO_AM_LO_HZ` to `RADIO_AM_HI_HZ`. AM is chosen by the frequency alone; no channel field |
 | 0x43 | 0x0048: receive filter 14:12 = 0 (about 1.7 kHz), weak-signal bandwidth 0, narrow |
 | 0x47 | 0x6740 (AF type 7), written at the set-up and again when the audio is unmuted |
 | 0x13 | 0x03FF, then a gain loop rewrites it (below) |
@@ -1088,13 +1088,24 @@ decides; the factory rows can't be compared with 0x67 as it reads here.
 
 What RadioFoundry does: `rx_am` in `boards/dm32/radio_dm32.c` is the FM receive path (VHF LNA, speaker source to the
 FD6818, A2) with that set-up: 0x43 = 0x0048, 0x47 = 0x6740, 0x13 = 0x03FF and its gain loop at every status poll, 0x4A
-= 0x5450, each AM tune (`fd6818_set_am`, `fd6818_am_status`). Leaving AM writes 0x13 = 0x037E, 0x47 = 0x0140 and 0x4A as
-it read before. The gain loop (`fd6818_agc_step`) runs at each status poll, so its hold counts polls; it starts from
+= 0x5450, 0x48 = 0x31ED (the stored level 13), each AM tune (`fd6818_set_am`, `fd6818_am_status`). Leaving AM writes 0x13 =
+0x037E, 0x47 = 0x0140, 0x4A and 0x48 as they read before. Only the classic section takes it: set-up B's FM word in 0x47
+is 0x0140 as well, but 1.8.0 took AM there without a signal ever being heard through it and a user's air band went silent,
+so `rx_am` refuses it on that section again (`rx_tune`'s `rf_b`; 8.10) and an air band channel there is FM receive. The gain loop (`fd6818_agc_step`) runs at each status poll, so its hold counts polls; it starts from
 full gain at each AM tune and writes 0x13 only when the gain changes. The squelch works on noise_sq plus 17 (`fd6818_am_noise`): level 1 opens under 47, as the chip's own
 squelch does, and each level is 3 dB tighter; the factory rows are not read. The RSSI shown adds the gain the loop took
-off back. The RDA5807M runs through the shared HR_C7000 glue (`platform/hrc7000/bcast_hrc.c`)
-on PTA25 / PTA26 with no enable pin; its audio path turns the amplifier on and leaves the speaker source alone (B4).
-The air band is an RX-only band of 108-136 MHz and the broadcast range 65-108 MHz in `boards/dm32/board.c`.
+off back. The air band is an RX-only band of 108-137 MHz (`RADIO_AM_LO_HZ` to `RADIO_AM_HI_HZ`, overlapping the VHF
+transmit band's 136 MHz start; the core refuses to transmit there).
+
+**65-108 MHz plays on the FD6818, from the FM radio alone (W2WFP 1.9.12).** Radios tuned into an FM broadcast
+station (1.9.7) locked up and started again into the station, forever. 1.9.8 stopped bringing up the RDA5807M
+(`board.bcast` NULL, nothing drives PTA25 / PTA26); whether the loop went on after it is not confirmed, so the
+FD6818 receiving there is not cleared either. The band stays in `boards/dm32/board.c`'s table, received on the FD6818
+at its 25 kHz filter (airband-and-broadcast.md 4.3), which is narrower than a station's 150 kHz or so: the audio
+sounds rough. Only the FM radio tunes it, and never saves it (w2wfp.md 47), so no start is there. The crash summary
+from a radio that crashes there names the address and task, and is what settles the cause. Good broadcast audio needs
+the second receiver brought up (B1-B5 above, checked on a radio): the bench check in
+[dm32-bringup.md](../testing/dm32-bringup.md) 11.1 (Diagnostics, hold 1) answers B1 and B3 read only.
 
 **Where the gain loop settles.** Measured on a DM-32UV (rf A): a steady AM carrier from the SDR bench at four levels
 10 dB apart (30 dB in all) (on a 2 m frequency, which a bench build received as AM: same set-up and VHF path), 0x67 read over the
@@ -1159,7 +1170,7 @@ at low power and an SDR on the frequency:
 | Codec | the program flash's code window matched the `DM32.NRFB.01.050 program flash` profile's SHA-256 (`8d7f57eb...`, `codec-dm32.md`): a second radio with this build carries the same code there |
 
 Not checked on this radio: CTCSS or DCS on transmit or receive, battery save (the receiver sleep row), registers 0x3D
-and 0x0C read back by hand, and air band AM (which set-up B doesn't have yet, below).
+and 0x0C read back by hand, and air band AM (which set-up B does not run: below).
 
 | | Classic section (set-up A, 8.2-8.8) | Newer section (set-up B) |
 |---|---|---|
@@ -1184,7 +1195,9 @@ for 0x0C bit 9 to read set three times in a row, 1 ms apart (the bit can read se
 settles). No lock: set-up B the same way. Set-up B locks on both sections, so A goes first, and when B locks A is tried
 once more with 60 ms, so a slow lock on the classic section isn't taken for the newer one. Neither locking leaves
 set-up A and refuses every transmission. The diagnostics line `flash ... cal ... rf X` names the result: `A`, `B`, or `-` for
-neither. Set-up B has no AM receive yet (8.7 is set-up A's).
+neither. Air band AM runs on the classic section only: set-up B's FM word in 0x47 is 0x0140 too (8.7), but 1.8.0 took AM
+there and a user's air band went silent, so it is refused there again and the air band is FM receive on that section until
+AM has been heard on one of those radios.
 
 With no receive tone RadioFoundry writes the DCS 0x2E / 0x2F pair, which is also the power-on 0x2F.
 
@@ -1472,7 +1485,7 @@ Back up the program flash (1 MB) and the data flash (16 MB) before flashing anyt
 | Chip | Where | Notes |
 |---|---|---|
 | ALPU-MP | I2C0 on PTA5/PTA6 | AES-128 copy-protection authenticator (datasheet ALPU-MP v2.16). The original firmware may check it; RadioFoundry does not need it |
-| RDA5807M | PTA25/26 | broadcast FM receiver; RadioFoundry drives it (8.7) |
+| RDA5807M | PTA25/26 | broadcast FM receiver; not driven since 1.9.8; the band plays on the FD6818 (8.7) |
 
 ---
 

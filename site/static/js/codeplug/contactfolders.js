@@ -6,7 +6,8 @@
 // single entry. Nothing here changes a contact record: the folders, a radio's zone and a channel's contact list are
 // kept in the settings area, apart from the records, so every other tool reads the contacts as before:
 //   0x8034 the folders: a count, then per folder flags (bit 0 a group of radios, else of talkgroups; bits 1-2 its mode,
-//          contactmodes.js MODES; bits 3-4 unused, written 0:
+//          contactmodes.js MODES; bit 3 a list the Trunked section holds before a system is chosen for it; bit 4 unused,
+//          written 0:
 //          a talkgroup has no timeslot, the channel's decides), its trunked system's number (0
 //          none), the name's length and its UTF-8 bytes (16 at most)
 //   0x8035 byte n-1: contact n's folder, its index + 1 (0 none); cut after the last that isn't 0
@@ -17,7 +18,7 @@
 //          systems as their index + 1; absent when no folder names one
 //   0x803B the zones of each radio (37.5): per radio with zones, its contact number (u16 LE), a count, then each zone's
 //          index + 1. 0x8036 keeps each radio's first zone, as an editor from before reads it
-// Absent when nothing uses it. In the model: m.folders [{name, kind "tg" | "unit", mode, trunk, systems}], c.folder and
+// Absent when nothing uses it. In the model: m.folders [{name, kind "tg" | "unit", mode, trunk, trunked, systems}], c.folder and
 // c.zones (zone objects) on a contact, ch.clist and ch.privCalls on a channel. The radio names a call from every contact
 // as it always has; ch.clist and ch.privCalls are for the radio's private call picker (w2wfp.md 37.3)
 
@@ -35,7 +36,7 @@ const enc = new TextEncoder(), dec = new TextDecoder();
 export const isTalkgroup = (c) => c.type !== "private";
 
 export function newFolder(fields = {}) {
-	return { name: "", kind: "tg", mode: "any", trunk: null, systems: [], ...fields };
+	return { name: "", kind: "tg", mode: "any", trunk: null, trunked: false, systems: [], ...fields };
 }
 
 export function decodeFolders(m, b) {
@@ -52,6 +53,7 @@ export function decodeFolders(m, b) {
 				kind: flags & 1 ? "unit" : "tg",
 				mode: MODES[(flags >> 1) & 3],
 				trunk: sys ? (m.systems ?? []).find((s) => s.number === sys) ?? null : null,
+				trunked: (flags & 8) !== 0,
 				systems: [],
 			});
 			i += 3 + len;
@@ -106,7 +108,7 @@ export function folderBytes(m) {
 		while (name.length > FOLDER_NAME_MAX) name = enc.encode((f.name = [...f.name].slice(0, -1).join("")));
 		const sys = f.trunk && (m.systems ?? []).includes(f.trunk) && f.trunk.number >= 1 && f.trunk.number <= 255 ? f.trunk.number : 0;
 		const mode = Math.max(0, MODES.indexOf(f.mode ?? "any"));
-		out.push((f.kind === "unit" ? 1 : 0) | (mode << 1), sys, name.length, ...name);
+		out.push((f.kind === "unit" ? 1 : 0) | (mode << 1) | (f.trunked ? 8 : 0), sys, name.length, ...name);
 	}
 	return Uint8Array.from(out);
 }

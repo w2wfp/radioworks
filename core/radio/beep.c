@@ -41,6 +41,8 @@ static const beep_seg_t p_system_back[] = { { 1000, 60 }, { 0, 60 }, { 1400, 60 
 // The speaker test (tests/hil/test_speaker.py): silence with the route up (a pop or a click there is the route's, not
 // the sweep's), the sweep, a short tail
 static const beep_seg_t p_sweep[] = { { 0, 400 }, { BEEP_HZ_SWEEP, 4000 }, { 0, 200 } };
+// W2WFP: the MDC-1200 sidetone (mdc1200.md 2): one short note, so it is heard as a receipt and not as a permit or an error
+static const beep_seg_t p_mdc_side[] = { { 1000, 60 } };
 
 #define PAT(p)	{ p, sizeof(p) / sizeof(p[0]) }
 static const struct {
@@ -61,6 +63,7 @@ static const struct {
 	[BEEP_TX_PERMIT_SHORT] = PAT(p_permit_short),
 	[BEEP_SWEEP] = PAT(p_sweep),
 	[BEEP_SYSTEM_BACK] = PAT(p_system_back),
+	[BEEP_MDC_SIDETONE] = PAT(p_mdc_side),
 };
 
 // One period of a sine, Q15

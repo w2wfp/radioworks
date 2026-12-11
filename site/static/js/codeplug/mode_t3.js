@@ -8,6 +8,9 @@ import { u8, u16, u32, s8, put16, put32, grow, hex, unhex } from "./modebytes.js
 import { ID_MAX } from "./kv.js";
 
 export const T3_BLOCK = 39, T3_SITES = 8, T3_LCN = 4094, T3_CTRL = 4;
+// The radio's RADIO_T3_CHANS: a system runs from its first 8 channels, the control channels among them hunted
+// (docs/spec/dmr-trunking-codeplug.md 2)
+export const T3_CHANS = 8;
 
 // The network model's NET and site bits: tiny, small, large, huge
 export const NET_BITS = [9, 7, 4, 2];

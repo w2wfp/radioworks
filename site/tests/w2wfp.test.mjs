@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { CodeplugImage } from "../static/js/codeplug/image.js";
 import { decodeKeys, encodeKeys, KEY_FNS, QUICK_KEYS, KEY_ROLES } from "../static/js/codeplug/records.js";
 import { KEYS } from "../static/js/codeplug/kv.js";
+import { empty, newChannel, duplicateChannels, remove, decode, encode, validate } from "../static/js/codeplug/model.js";
 
 test("keys: the editor's functions are keyassign.h's keyfn_t, in order", () => {
 	const h = readFileSync(new URL("../../core/input/keyassign.h", import.meta.url), "utf8");
@@ -145,7 +146,7 @@ test("KPG trunked systems: a P25 trunked system keeps its trunking system, contr
 	assert.equal(d2.w2systems[1].trunk?.name, "Renamed");
 });
 
-test("KPG systems: a system's Group ID Scan list goes onto its digital channels and survives a save; protocols keep their modes", async () => {
+test("KPG systems: a channel's RX Group List survives a save, an old system list no longer sets one; protocols keep their modes", async () => {
 	const { decode, encode, empty, newChannel, newContact } = await import("../static/js/codeplug/model.js");
 	const { fits, protoFor } = await import("../static/js/codeplug/kpg.js");
 	const m = empty();
@@ -154,13 +155,16 @@ test("KPG systems: a system's Group ID Scan list goes onto its digital channels 
 	const list = { number: null, name: "MHB", contacts: [g] };
 	m.rxLists.push(list);
 	m.w2systems = [{ name: "MHB", proto: "dmr", squelch: null, tot: null, rxList: list }];
-	const d1 = newChannel({ name: "OPS", mode: "dmr", w2sys: 0, contact: g });
+	const d1 = newChannel({ name: "OPS", mode: "dmr", w2sys: 0, contact: g, rxList: list });
 	const a1 = newChannel({ name: "TALK", mode: "fm", w2sys: 0 });
-	m.channels.push(d1, a1);
+	const d2 = newChannel({ name: "OWN", mode: "dmr", w2sys: 0, contact: g, groupScan: true });
+	m.channels.push(d1, a1, d2);
 	const d = decode(encode(m));
-	assert.equal(d.w2systems[0].rxList?.name, "MHB");
-	assert.equal(d.channels[0].rxList?.name, "MHB", "the DMR channel got the system's list");
-	assert.equal(d.channels[1].rxList, null, "an analog channel didn't");
+	assert.equal(d.w2systems[0].rxList?.name, "MHB", "the old key is kept as it was");
+	assert.equal(d.channels[0].rxList?.name, "MHB", "the channel's own list stays");
+	assert.equal(d.channels[1].rxList, null, "an analog channel has none");
+	assert.equal(d.channels[2].rxList, null, "w2wfp.md 9: the system's list no longer goes onto its channels");
+	assert.equal(d.channels[2].groupScan, true, "the channel's own Group ID scan survives the save");
 	assert.ok(fits(d.w2systems[0], d.channels[0]) && fits(d.w2systems[0], d.channels[1]), "DMR and analog fit a DMR system");
 	assert.ok(!fits({ proto: "dmr" }, { kind: 4, mode: "dmr" }), "NXDN doesn't fit a DMR system");
 	assert.equal(protoFor({ kind: 4, mode: "dmr" }), "nxdn");
@@ -221,24 +225,24 @@ test("RadioReference: a pasted page becomes channels, a zone per heading, receiv
 	const { empty } = await import("../static/js/codeplug/model.js");
 	const H = ["Frequency", "Input", "License", "Type", "Tone", "Tone In", "Alpha Tag", "Description", "Mode", "Tag"].join("\t");
 	const row = (...c) => c.join("\t");
-	const text = ["Amateur Radio", "6m Ham \u2630", H, row("53.170", "52.170", "W2AAA", "RM", "", "107.2 PL", "W2AAA", "Northside", "FM", "Ham"),
-		row("53.570", "52.570", "W2BBB", "RM", "", "88.5 PL", "W2BBB", "Hilltop", "FM", "Deprecated"),
+	const text = ["Amateur Radio", "70cm Ham \u2630", H, row("446.170", "441.170", "W2AAA", "RM", "", "107.2 PL", "W2AAA", "Northside", "FM", "Ham"),
+		row("446.570", "441.570", "W2BBB", "RM", "", "88.5 PL", "W2BBB", "Hilltop", "FM", "Deprecated"),
 		"2m Ham \u2630", H, row("146.835", "146.235", "W2CCC", "RM", "88.5 PL", "88.5 PL", "W2CCC", "Valley - IRLP", "FM", "Ham"),
 		"Hospitals", H, row("453.475", "", "", "BM", "NAC 293", "", "EMS SIMPLEX", "County EMS", "P25", "Hospital"),
 		row("462.950", "", "", "RM", "RAN 5", "", "MED NXDN", "Medical Center", "NXDN48", "Hospital"),
 		row("121.500", "", "", "BM", "", "", "GUARD", "Air", "AM", "Aircraft")].join("\r\n");
 	const p = parseRr(text);
-	assert.deepEqual(p.sections.map((s) => s.name), ["6m Ham", "2m Ham", "Hospitals"]);
+	assert.deepEqual(p.sections.map((s) => s.name), ["70cm Ham", "2m Ham", "Hospitals"]);
 	const m = empty();
 	const r = importRr(m, p);
-	assert.deepEqual(r.counts, { channels: 4, zones: 3, contacts: 0 });
-	assert.deepEqual(m.zones.map((z) => z.name), ["6m Ham", "2m Ham", "Hospitals"]);
-	const [sixm, twom, p25s, nxdn] = m.channels;
-	assert.equal(sixm.txHz, 52170000);
-	assert.equal(sixm.rxTone, "");
-	assert.equal(sixm.txTone, "107.2");
-	assert.equal(sixm.bw, 25);
-	assert.equal(sixm.rxOnly, false, "a ham repeater may transmit");
+	assert.deepEqual(r.counts, { channels: 5, zones: 3, contacts: 0 });
+	assert.deepEqual(m.zones.map((z) => z.name), ["70cm Ham", "2m Ham", "Hospitals"]);
+	const [uhf, twom, p25s, nxdn, air] = m.channels;
+	assert.equal(uhf.txHz, 441170000);
+	assert.equal(uhf.rxTone, "");
+	assert.equal(uhf.txTone, "107.2");
+	assert.equal(uhf.bw, 25);
+	assert.equal(uhf.rxOnly, false, "a ham repeater may transmit");
 	assert.equal(twom.rxTone, "88.5");
 	assert.equal(p25s.kind, 2);
 	assert.equal(p25s.params.rxNac, 0x293);
@@ -246,13 +250,46 @@ test("RadioReference: a pasted page becomes channels, a zone per heading, receiv
 	assert.equal(nxdn.kind, 4);
 	assert.equal(nxdn.params.rate9600, false);
 	assert.equal(nxdn.params.rxRan, 5);
-	assert.ok(r.notes.some((n) => n.code === "deprecated") && r.notes.some((n) => n.code === "mode_unsupported"));
+	assert.equal(air.mode, "fm", "air band AM is stored as FM, the frequency makes it AM");
+	assert.equal(air.rxOnly, true, "the air band is receive only");
+	assert.equal(air.txHz, air.rxHz);
+	assert.ok(r.notes.some((n) => n.code === "deprecated"));
+	assert.equal(rrMode("AM", 121.5e6).mode, "fm");
+	assert.equal(rrMode("AM", 236.5e6), null, "AM outside the air band is no mode here");
 	assert.ok(m.channels.every((c) => c.w2sys >= 0), "every channel is in a system");
 	assert.deepEqual(parseRrTone("023 DPL"), { tone: "D023N" });
 	assert.deepEqual(parseRrTone("CSQ"), {});
 	assert.deepEqual(parseRrTone("CC 3"), { cc: 3 });
 	assert.equal(rrMode("FMN").bw, 12.5);
 	assert.equal(rrMode("TDMA"), null);
+});
+
+test("EZ Importer: a row outside the radio's bands is left out whole and counted, on a paste and on a sheet", async () => {
+	const { parseRr, importRr, parseSheet, importSheet } = await import("../static/js/codeplug/rr.js");
+	const { empty } = await import("../static/js/codeplug/model.js");
+	const H = ["Frequency", "Tone", "Alpha Tag", "Mode", "Tag"].join("\t");
+	const row = (...c) => c.join("\t");
+	// An air traffic control table: the air band rows import (AM), the military air and 700 MHz ones are no channel
+	const text = ["Air Traffic Control", H, row("123.800", "", "TWR", "AM", "Aircraft"),
+		row("236.500", "", "MIL", "AM", "Aircraft"), row("317.600", "", "MIL2", "AM", "Aircraft"),
+		row("857.0125", "", "700 PS", "P25", "Public Safety")].join("\n");
+	const m = empty();
+	const r = importRr(m, parseRr(text));
+	assert.deepEqual(m.channels.map((c) => c.name), ["TWR"], "only the row in the air band");
+	assert.equal(m.channels[0].rxOnly, true);
+	assert.deepEqual(r.counts, { channels: 1, zones: 1, contacts: 0 });
+	assert.deepEqual(r.notes.find((x) => x.code === "out_of_band"), { code: "out_of_band", n: 3 });
+
+	// Nothing the radio can tune: the error still carries the notes, so the dialog can say why every row went
+	assert.throws(() => importRr(empty(), parseRr(["Mil", H, row("236.500", "", "MIL", "AM", "Aircraft")].join("\n"))),
+		(e) => e.code === "empty" && e.params.notes.some((x) => x.code === "out_of_band" && x.n === 1));
+
+	// A spreadsheet's channel too; a trunked channel with no frequency of its own stays
+	const sheet = ["Name,RX Frequency,TX Frequency,Mode", "Tower,123.800,123.800,FM", "High,857.0125,857.0125,DMR"].join("\n");
+	const sm = empty();
+	const sr = importSheet(sm, parseSheet(sheet));
+	assert.deepEqual(sm.channels.map((c) => c.name), ["Tower"]);
+	assert.deepEqual(sr.notes.find((x) => x.code === "out_of_band"), { code: "out_of_band", n: 1 });
 });
 
 test("RadioReference: the CSV download and a talkgroup table", async () => {
@@ -530,7 +567,11 @@ test("RadioReference system page: a single-site P25 page makes the trunked syste
 	assert.deepEqual(sp.talkgroups.sections.map((s) => [s.name, s.rows.length]), [["Sheriff", 4], ["Fire/EMS", 2]]);
 	assert.equal(sp.talkgroups.sections[0].rows[0].alpha, "LC SO Dispatch");
 	const pv = previewRrSystem(sp, { skipEncrypted: true });
-	assert.deepEqual(pv, { sites: 1, controls: 2, unmarked: 0, talkgroups: 4, categories: 2, encrypted: 2, partial: 1, phase2: 0, deprecated: 0, fits: true });
+	assert.deepEqual(pv, {
+		sites: 1, controls: 2, unmarked: 0, talkgroups: 4, categories: 2, encrypted: 2, partial: 1, phase2: 0, deprecated: 0,
+		// a P25 page isn't a TMR brand's, and its control channels aren't the DMR limits'. 
+		capplus: false, repeaters: 0, repsLeft: 0, t3: false, keptControls: 2, noLcn: 0, fits: true,
+	});
 	assert.equal(previewRrSystem(sp, { skipEncrypted: false }).talkgroups, 6);
 
 	const m = empty();
@@ -574,10 +615,82 @@ test("RadioReference system page: a single-site P25 page makes the trunked syste
 	assert.deepEqual(d.zones.map((z) => z.name), ["Sheriff", "Fire/EMS"]);
 });
 
+test("RadioReference system page: today's copy of a site card, one row each, makes a site apiece", async () => {
+	const { parseRrSystem, previewRrSystem, importRrSystem } = await import("../static/js/codeplug/rr.js");
+	const { empty } = await import("../static/js/codeplug/model.js");
+	// Today's page has no sites table to copy: each site is a row of its own (RFSS, site, NAC, name, county) with its
+	// frequencies on the lines below it, each control channel followed by "CTRL"
+	const text = [
+		"Login", "Premium Subscriber",
+		T("System Name:", "Lakeview County Radio"), T("System Type:", "Project 25 Phase II"),
+		T("System Voice:", "APCO-25 Common Air Interface"), T("System ID:", "Sysid: 2AE WACN: BEE00"),
+		"", "Sites and Frequencies", "?", T("Frequencies", ""),
+		T("1 (1)", "001 (1)", "2A0", "Onondaga Simulcast", "Onondaga", ""), "5 freqs · 4 control",
+		"460.3625", "Ctrl", "460.4125", "Ctrl", "460.6125", "Ctrl", "460.7125", "Ctrl", "460.8125",
+		T("1 (1)", "002 (1)", "2A1", "Oswego", "Oswego", ""), "4 freqs · 1 control",
+		"453.2125", "Ctrl", "453.3125", "453.4125", "453.5125",
+		"Sheriff ", "Copy ", T("DEC ", "MODE ", "ALPHA TAG", "DESCRIPTION", "TAG"),
+		T("1101", "D", "LC SO Dispatch", "Sheriff Dispatch", "Law Dispatch"),
+	].join("\r\n");
+	const sp = parseRrSystem(text);
+	assert.equal(sp.proto, "p25");
+	assert.deepEqual(sp.sites.map((s) => [s.rfss, s.site, s.nac, s.name, s.marked, s.control.length]),
+		[[1, 1, 0x2A0, "Onondaga Simulcast", true, 4], [1, 2, 0x2A1, "Oswego", true, 1]], "a site a row, its name kept");
+	assert.deepEqual(sp.sites[0].freqs.map((f) => f.hz), [460362500, 460412500, 460612500, 460712500, 460812500],
+		"the frequencies below the row are the site's own");
+	assert.deepEqual(sp.sites[1].freqs.map((f) => f.hz), [453212500, 453312500, 453412500, 453512500]);
+	const pv = previewRrSystem(sp);
+	assert.deepEqual([pv.sites, pv.controls, pv.unmarked, pv.talkgroups], [2, 5, 0, 1]);
+
+	const m = empty();
+	const r = importRrSystem(m, sp);
+	const x = m.w2systems[0].trunk;
+	assert.deepEqual(x.entries.filter((e) => e.cls === 1).map((e) => [e.group, e.rfss, e.site]), [[0, 1, 1], [1, 1, 2]],
+		"two sites, not one holding both");
+	assert.deepEqual(x.entries.filter((e) => e.cls === 0).map((e) => [e.group, e.rxHz]),
+		[[0, 460362500], [0, 460412500], [0, 460612500], [0, 460712500], [1, 453212500]]);
+	assert.deepEqual([r.counts.sites, r.counts.controls, r.counts.channels], [2, 5, 1]);
+});
+
+test("RadioReference system page: a copy that breaks the table into one cell a line keeps a site apiece", async () => {
+	const { parseRrSystem, previewRrSystem, importRrSystem } = await import("../static/js/codeplug/rr.js");
+	const { empty } = await import("../static/js/codeplug/model.js");
+	// A narrow window (or a copy tool) gives the site table one cell a line, and the page's frequency chips are inline
+	// elements: run together, the tag sits against the next chip ("460.3625Ctrl460.425", "453.150453.2375")
+	const text = [
+		"System Name:\tLakeview County Radio", "System Type:\tProject 25 Phase II", "System ID:\tSysid: 2AE WACN: BEE00",
+		"Sites and Frequencies", "RFSS", "Site", "NAC", "Name", "County", "Frequencies",
+		"1 (1)", "001 (1)", "2A0", "Onondaga Simulcast", "Onondaga", "15 freqs · 4 control",
+		"460.3625Ctrl460.425Ctrl460.4375Ctrl460.500Ctrl453.150453.2375",
+		"1 (1)", "002 (2)", "2A7", "Madison Simulcast", "Madison", "7 freqs · 4 control",
+		"460.350Ctrl460.400Ctrl460.450Ctrl460.475Ctrl460.100460.175460.250",
+		"Sheriff ", "Copy ", T("DEC ", "MODE ", "ALPHA TAG", "DESCRIPTION", "TAG"),
+		T("1101", "D", "LC SO Dispatch", "Sheriff Dispatch", "Law Dispatch"),
+	].join("\r\n");
+	const sp = parseRrSystem(text);
+	assert.deepEqual(sp.sites.map((s) => [s.rfss, s.site, s.nac, s.name, s.control.length]),
+		[[1, 1, 0x2A0, "Onondaga Simulcast", 4], [1, 2, 0x2A7, "Madison Simulcast", 4]], "a site a card, not one holding both");
+	assert.deepEqual(sp.sites[0].freqs.map((f) => f.hz),
+		[460362500, 460425000, 460437500, 460500000, 453150000, 453237500], "the chips, run together, all read");
+	assert.deepEqual(sp.sites[1].freqs.map((f) => f.hz),
+		[460350000, 460400000, 460450000, 460475000, 460100000, 460175000, 460250000]);
+	const pv = previewRrSystem(sp);
+	assert.deepEqual([pv.sites, pv.controls, pv.unmarked], [2, 8, 0]);
+	const m = empty();
+	const r = importRrSystem(m, sp);
+	const x = m.w2systems[0].trunk;
+	assert.deepEqual(x.entries.filter((e) => e.cls === 1).map((e) => [e.group, e.rfss, e.site]), [[0, 1, 1], [1, 1, 2]]);
+	assert.deepEqual(x.entries.filter((e) => e.cls === 0).map((e) => [e.group, e.rxHz]),
+		[[0, 460362500], [0, 460425000], [0, 460437500], [0, 460500000],
+			[1, 460350000], [1, 460400000], [1, 460450000], [1, 460475000]]);
+	assert.deepEqual([r.counts.sites, r.counts.controls, r.counts.channels], [2, 8, 1]);
+});
+
 test("RadioReference system page: a multi-site Phase II table, sites with and without marks, zones split at 80", async () => {
 	const { parseRrSystem, previewRrSystem, importRrSystem } = await import("../static/js/codeplug/rr.js");
 	const { empty, decode, encode } = await import("../static/js/codeplug/model.js");
-	const big = Array.from({ length: 85 }, (_, i) => T(String(3000 + i), i % 2 ? "T" : "TE", `Ops ${i}`, `Operations ${i}`, "Public Works"));
+	// the page's type says Phase II; the talkgroups' own modes say which are Phase 1 (D) and which Phase 2 (T)
+	const big = Array.from({ length: 85 }, (_, i) => T(String(3000 + i), i % 3 ? "D" : "T", `Ops ${i}`, `Operations ${i}`, "Public Works"));
 	const text = [
 		"Login", "Premium Subscriber", "Advertisement",
 		"System Name:", "Ridge Valley Regional", "System Type:", "Project 25 Phase II", "System Voice:", "APCO-25 Common Air Interface Exclusive",
@@ -601,7 +714,7 @@ test("RadioReference system page: a multi-site Phase II table, sites with and wi
 		[[1, 1, "North Hill", true, 2], [1, 2, "South Hill", true, 2], [1, 10, "East Ridge", false, 3], [2, 300, "Mobile", false, 0]]);
 	assert.deepEqual(sp.sites[1].freqs.map((f) => f.hz), [852112500, 853487500, 854012500, 855237500]);
 	const pv = previewRrSystem(sp, { skipEncrypted: false });
-	assert.deepEqual([pv.sites, pv.controls, pv.unmarked, pv.talkgroups, pv.phase2, pv.encrypted], [3, 7, 1, 85, 85, 43]);
+	assert.deepEqual([pv.sites, pv.controls, pv.unmarked, pv.talkgroups, pv.phase2, pv.encrypted], [3, 7, 1, 56, 29, 0]);
 
 	const m = empty();
 	const r = importRrSystem(m, sp, { skipEncrypted: false });
@@ -609,13 +722,32 @@ test("RadioReference system page: a multi-site Phase II table, sites with and wi
 	assert.deepEqual(x.entries.filter((e) => e.cls === 1).map((e) => [e.group, e.rfss, e.site]), [[0, 1, 1], [1, 1, 2], [2, 1, 10]],
 		"a site without frequencies is left out");
 	assert.deepEqual(x.entries.filter((e) => e.cls === 0 && e.group === 2).map((e) => e.rxHz), [856112500, 857237500, 858362500]);
-	assert.ok(r.notes.some((n) => n.code === "phase2_system"));
-	assert.ok(r.notes.some((n) => n.code === "phase2" && n.n === 85), "Phase II talkgroups are imported and counted");
+	assert.ok(r.notes.some((n) => n.code === "phase2_system"), "the type says Phase II: said so");
+	assert.ok(r.notes.some((n) => n.code === "phase2_skipped" && n.n === 29), "Phase II (TDMA) talkgroups are skipped and counted");
 	assert.ok(r.notes.some((n) => n.code === "unmarked" && n.n === 1));
-	assert.deepEqual(m.zones.map((z) => [z.name, z.channels.length]), [["Big Category", 80], ["Big Category 2", 5]]);
+	assert.deepEqual(m.zones.map((z) => [z.name, z.channels.length]), [["Big Category", 56]]);
 	const d = decode(encode(m));
-	assert.equal(d.channels.length, 85);
+	assert.equal(d.channels.length, 56);
 	assert.equal(d.w2systems[0].trunk.entries.length, 10);
+});
+
+test("RadioReference system page: a codeplug with the older zone records takes zones of 36, never more", async () => {
+	const { parseRrSystem, importRrSystem } = await import("../static/js/codeplug/rr.js");
+	const { empty, validate } = await import("../static/js/codeplug/model.js");
+	const { ZONE_LAYOUT } = await import("../static/js/codeplug/records.js");
+	const rows = Array.from({ length: 85 }, (_, i) => T(String(4000 + i), "D", `TG ${i}`, `Talkgroup ${i}`, "Public Works"));
+	const sp = parseRrSystem([
+		"System Name:", "Ridge Valley Regional", "System Type:", "Project 25 Phase I", "Sysid:", "3A1", "WACN:", "BEE0F",
+		T("DEC ", "MODE ", "ALPHA TAG", "DESCRIPTION", "TAG"), ...rows,
+	].join("\n"));
+	// The older codeplug's zone record holds 16 channels plus the extension's 20: a zone of 100 would be one the
+	// model refuses to save (and the radio would read past the record), so the import splits at 36
+	const m = empty();
+	m.base.bytes[ZONE_LAYOUT] = 0xFF;
+	const r = importRrSystem(m, sp, { zones: false });
+	assert.deepEqual(m.zones.map((z) => z.channels.length), [36, 36, 13]);
+	assert.deepEqual(r.counts.zones, 3);
+	assert.equal(validate(m).filter((p) => p.level === "error" && p.table === "zones").length, 0, "a codeplug that still saves");
 });
 
 test("RadioReference system page: a statewide system is cut to what the radio holds, with room kept for talkgroups", async () => {
@@ -642,17 +774,95 @@ test("RadioReference system page: a statewide system is cut to what the radio ho
 	assert.equal(systemName("ABCDEFGHIJKLMNOPQRSTUV"), "ABCDEFGHIJKLMNOP");
 });
 
-test("RadioReference system page: DMR trunking is refused, and other pages aren't system pages", async () => {
-	const { parseRrSystem, importRrSystem, RrError } = await import("../static/js/codeplug/rr.js");
+test("RadioReference system page: a Phase II type is decided by the talkgroups, and a TDMA-only system is refused", async () => {
+	const { parseRrSystem, previewRrSystem, importRrSystem, RrError } = await import("../static/js/codeplug/rr.js");
 	const { empty } = await import("../static/js/codeplug/model.js");
+	// Onondaga County's page says Project 25 Phase II (the RadioReference wiki says Phase I): the talkgroup mode column
+	// is what each one really is, D FDMA and T TDMA
+	const page = (modes) => parseRrSystem([
+		T("System Name:", "CNY Interoperable Consortium"), T("System Type:", "Project 25 Phase II"),
+		T("System Voice:", "APCO-25 Common Air Interface Exclusive"), T("System ID:", "Sysid: 2AE WACN: BEE00"),
+		T("SITE", "NAME", "COUNTY", "FREQUENCIES", ""), T("001 (1)", "Onondaga Simulcast", "Onondaga", ""),
+		"2 FREQS · 2 CONTROL", "460.3625", "CTRL", "460.425", "CTRL",
+		"Onondaga Copy", T("DEC", "MODE", "ALPHA TAG", "DESCRIPTION", "TAG"), ...modes,
+	].join("\n"));
+	const sp = page([T("1101", "D", "OC SO Disp", "Sheriff Dispatch", "Law Dispatch"), T("1102", "T", "OC SO Tac", "Sheriff Tac", "Law Tac"),
+		T("1103", "D", "OC Fire", "Fire Dispatch", "Fire Dispatch")]);
+	assert.equal(sp.phase2, true, "the page's type");
+	const pv = previewRrSystem(sp, { skipEncrypted: true });
+	assert.deepEqual([pv.talkgroups, pv.phase2], [2, 1], "the FDMA ones come in, the TDMA one doesn't");
+	const m = empty();
+	const r = importRrSystem(m, sp);
+	assert.deepEqual(m.channels.map((c) => c.contact.id), [1101, 1103]);
+	assert.ok(r.notes.some((n) => n.code === "phase2_skipped" && n.n === 1));
+	assert.ok(r.notes.some((n) => n.code === "phase2_system"), "the type says Phase II: said so");
+	// every talkgroup TDMA: nothing of it could be heard, so nothing is made
+	const m2 = empty();
+	assert.throws(() => importRrSystem(m2, page([T("1201", "T", "Ops 1", "Ops 1", "Law Tac"), T("1202", "TE", "Ops 2", "Ops 2", "Law Tac")])),
+		(e) => e instanceof RrError && e.code === "phase2_only" && e.params.n === 2);
+	assert.equal((m2.w2systems ?? []).length + m2.systems.length + m2.channels.length, 0, "nothing made");
+});
+
+test("RadioReference system page: a DMR Tier III (Capacity Max) page makes the trunked system; Connect Plus isn't followed", async () => {
+	const { parseRrSystem, previewRrSystem, importRrSystem, RrError } = await import("../static/js/codeplug/rr.js");
+	const { empty, decode, encode } = await import("../static/js/codeplug/model.js");
 	const dmr = parseRrSystem([T("System Name:", "Harbor Net"), T("System Type:", "DMR Tier 3 Capacity Max"), T("System Voice:", "DMR"),
 		T("System ID:", "HEX: 1f DEC: 31"), T("SITE", "NAME", "COUNTY", "FREQUENCIES", ""), T("001 (1)", "Pier", "Harbor", ""),
-		"2 FREQS · 1 CONTROL", "01", "451.1125", "CTRL", "02", "452.2125"].join("\n"));
-	assert.equal(dmr.proto, "dmr");
+		"2 FREQS · 1 CONTROL", "01", "451.1125", "CTRL", "02", "452.2125",
+		"Pier talkgroups Copy", T("DEC", "MODE", "ALPHA TAG", "DESCRIPTION", "TAG"),
+		T("101", "D", "Dock", "Dock crew", "Business"), T("102", "DE", "Yard", "Yard crew", "Business")].join("\n"));
+	assert.equal(dmr.proto, "dmrt");
+	assert.equal(dmr.colorCode, null, "the system page gives no color code");
+	const pv = previewRrSystem(dmr, { skipEncrypted: true });
+	assert.deepEqual([pv.sites, pv.controls, pv.talkgroups, pv.phase2], [1, 1, 1, 0], "a DMR talkgroup isn't a P25 Phase II one");
 	const m = empty();
-	assert.throws(() => importRrSystem(m, dmr), (e) => e instanceof RrError && e.code === "trunk_dmr");
-	assert.equal((m.w2systems ?? []).length + m.systems.length, 0, "nothing made");
-	assert.equal(parseRrSystem(T("System Type:", "DMR Motorola Connect Plus (TRBO)")).proto, "dmr");
+	const r = importRrSystem(m, dmr);
+	const s = m.w2systems[0];
+	assert.deepEqual([s.name, s.proto], ["Harbor Net", "dmrt"]);
+	const x = s.trunk;
+	assert.ok(m.systems.includes(x) && x.type === 1);
+	assert.equal(x.tx, false, "listen only");
+	assert.equal(x.fields.learnSystem, true, "the network is learned from the air: RadioReference gives no DMRLA");
+	assert.deepEqual(x.entries.map((e) => [e.cls, e.control, e.rxHz, e.chan, e.cc]), [[0, true, 451112500, 1, null]],
+		"the page's channel number is the entry's LCN; a site that gives no color code takes any");
+	assert.deepEqual(r.counts, { channels: 1, zones: 1, contacts: 1, sites: 1, controls: 1, system: "Harbor Net" });
+	assert.ok(r.notes.some((n) => n.code === "dmr_learn"));
+	assert.deepEqual(m.channels.map((c) => [c.kind, c.mode, c.system === x, c.tagTx, c.contact.id]), [[1, "dmr", true, false, 101]]);
+	// a save and a read keep it
+	const d = decode(encode(m));
+	assert.equal(d.w2systems[0].proto, "dmrt");
+	assert.ok(d.w2systems[0].trunk && d.systems.includes(d.w2systems[0].trunk));
+	assert.equal(d.w2systems[0].trunk.fields.learnSystem, true);
+	assert.deepEqual(d.w2systems[0].trunk.entries.filter((e) => e.cls === 0 && e.control).map((e) => e.rxHz), [451112500]);
+	assert.deepEqual(d.channels.map((c) => [c.kind, c.contact.id]), [[1, 101]]);
+	// the manufacturers' own trunking isn't the standard's: Connect Plus, XPT, a non-standard Tier III (Capacity Plus
+	// has its own path: mode_cp.js, the test below)
+	for (const type of ["DMR Motorola Connect Plus (TRBO)", "DMR Hytera XPT", "DMR Tier 3 Non-Standard"]) {
+		const sp = parseRrSystem(T("System Type:", type));
+		assert.equal(sp.proto, "dmr", type);
+		assert.throws(() => importRrSystem(empty(), sp), (e) => e instanceof RrError && e.code === "trunk_dmr", type);
+	}
+	// ...but its sites' carriers are DMR channels the radio hears, and the dialog can bring them in as those
+	const brand = parseRrSystem([T("System Name:", "Harbor Con+"), T("System Type:", "DMR Motorola Connect Plus (TRBO)"),
+		T("System Voice:", "DMR"), T("SITE", "NAME", "COUNTY", "FREQUENCIES", ""), T("001 (1)", "Pier", "Harbor", ""),
+		"2 FREQS · 1 CONTROL", "01", "451.1125", "CTRL", "02", "452.2125"].join("\n"));
+	assert.deepEqual([brand.proto, brand.variant], ["dmr", "conplus"]);
+	assert.equal(previewRrSystem(brand).keptControls, 1, "a brand page counts its control channels as any page's");
+	assert.throws(() => importRrSystem(empty(), brand), (e) => e instanceof RrError && e.code === "trunk_dmr",
+		"as a trunked system it isn't followed");
+	const mb = empty();
+	const rb = importRrSystem(mb, brand, { frequencies: true });
+	assert.deepEqual(rb.counts.freqs, 2, "both carriers came in");
+	assert.deepEqual(mb.channels.map((c) => [c.mode, c.rxHz, c.rxOnly]), [["dmr", 451112500, true], ["dmr", 452212500, true]]);
+	// the radio tracks 4 control channels at once, and scans a system's first 8 channels
+	const wide = parseRrSystem([T("System Name:", "Harbor Net"), T("System Type:", "DMR Tier 3 Capacity Max"),
+		T("System Voice:", "DMR"), T("SITE", "NAME", "COUNTY", "FREQUENCIES", ""), T("001 (1)", "Pier", "Harbor", ""),
+		"5 FREQS · 5 CONTROL", "01", "451.1125", "CTRL", "02", "452.2125", "CTRL", "03", "453.1125", "CTRL",
+		"04", "454.1125", "CTRL", "05", "455.1125", "CTRL"].join("\n"));
+	assert.equal(previewRrSystem(wide).keptControls, 4, "the preview says how many of them the radio tracks");
+	const rw = importRrSystem(empty(), wide);
+	assert.equal(rw.counts.controls, 4, "the fifth is left out");
+	assert.ok(rw.notes.some((n) => n.code === "t3_ctrl_left" && n.n === 1), "and the import says so");
 	assert.equal(parseRrSystem([T("System Type:", "Motorola Type II SmartZone"), T("System Voice:", "Analog and APCO-25 Common Air Interface")].join("\n")).proto, "other");
 	assert.equal(parseRrSystem("Frequency\tInput\tTone\tAlpha Tag\tMode\n146.835\t146.235\t88.5 PL\tW2X\tFM"), null);
 });
@@ -689,6 +899,183 @@ test("contact modes (update 20): each contact's mode round-trips in key 0x8025; 
 	for (const c of d.contacts) c.mode = "any";
 	d.contacts[1].id = 2002;
 	assert.equal(getValue(decodeArea(encode(d).bytes).entries, 0x8025), null);
+});
+
+test("pagers (paging.md 3): the Paging tab's pagers round-trip in 0x0B00 with their names, and a channel is given one", async () => {
+	const { decode, encode, empty, newChannel, numberAll } = await import("../static/js/codeplug/model.js");
+	const { decodeArea, getValue } = await import("../static/js/codeplug/kv.js");
+	const m = empty();
+	m.pagers.push({ name: "FD Dispatch", kind: 2, cap: 265, aHz10: 0, bHz10: 0, aLen: 0, bLen: 0 },
+		{ name: "EMS", kind: 1, cap: 0, aHz10: 9537, bHz10: 10000, aLen: 10, bLen: 30 });
+	m.channels.push(newChannel({ name: "Fire", pager: 0 }), newChannel({ name: "Plain" }));
+	numberAll(m);
+	const img = encode(m);
+	const ks = decodeArea(img.bytes).entries;
+	// pager 0: QCII (flags 5), cap 265 (0x0109), no tones of its own, the standard lengths
+	// (the record is twenty-six bytes: a page may carry a third and a fourth tone, each tone its own length, and the
+	// pair it is sent with; past the fourteen a version 2 record had: pager.h PAGER_REC_LEN)
+	assert.deepEqual([...getValue(ks, 0x0B00)], [5, 0, 9, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+	// pager 1: two-tone (flags 3), 953.7 and 1000.0 Hz, 1.0 s and 3.0 s (bytes 8 and 9, and again in sixteen bits)
+	assert.deepEqual([...getValue(ks, 0x0B01)], [3, 0, 0, 0, 0x41, 0x25, 0x10, 0x27, 10, 30, 0, 0, 0, 0, 10, 0, 30, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+	assert.deepEqual([...getValue(ks, 0x8045)], [1], "channel 1 is given pager 1 (index 0)");
+	const d = decode(img);
+	assert.deepEqual(d.pagers.map((p) => [p.name, p.kind, p.cap, p.aHz10, p.bHz10, p.aLen, p.bLen, p.cHz10, p.dHz10]),
+		[["FD Dispatch", 2, 265, 0, 0, 0, 0, 0, 0], ["EMS", 1, 0, 9537, 10000, 10, 30, 0, 0]]);
+	assert.deepEqual(d.channels.map((c) => c.pager ?? null), [0, null]);
+	// the list shrinking takes the keys past it and the assignments with it
+	d.pagers.splice(1, 1);
+	const again = decodeArea(encode(d).bytes).entries;
+	assert.equal(getValue(again, 0x0B01), null);
+	assert.deepEqual([...getValue(again, 0x8045)], [1], "channel 1 still uses pager 0");
+	// A page of three and of four tones (paging.md 3): bytes 10-13 carry them and byte 1 says how many
+	const multi = empty();
+	multi.pagers.push({ name: "Three", kind: 1, cap: 0, aHz10: 3217, bHz10: 9281, aLen: 0, bLen: 0, cHz10: 6009, dHz10: 0 },
+		{ name: "Four", kind: 1, cap: 0, aHz10: 3217, bHz10: 9281, aLen: 0, bLen: 0, cHz10: 6009, dHz10: 20438 });
+	numberAll(multi);
+	const mk = decodeArea(encode(multi).bytes).entries;
+	assert.deepEqual([...getValue(mk, 0x0B00)], [3, 1, 0, 0, 0x91, 0x0C, 0x41, 0x24, 0, 0, 0x79, 0x17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+	assert.deepEqual([...getValue(mk, 0x0B01)], [3, 2, 0, 0, 0x91, 0x0C, 0x41, 0x24, 0, 0, 0x79, 0x17, 0xD6, 0x4F, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+	assert.deepEqual(decode(encode(multi)).pagers.map((p) => [p.cHz10, p.dHz10]), [[6009, 0], [6009, 20438]]);
+	// The tones a page is SENT with (paging.md 3, a Kenwood's Encode tones): bytes 22-25, 0 sending the pair it listens
+	// for, which is what a twenty-two byte record means
+	const enc = empty();
+	enc.pagers.push({ name: "Sent", kind: 1, cap: 0, aHz10: 9537, bHz10: 10000, encAHz10: 4732, encBHz10: 7943 },
+		{ name: "Hears", kind: 1, cap: 0, aHz10: 9537, bHz10: 10000 });
+	const ek = decodeArea(encode(enc).bytes).entries;
+	assert.deepEqual([...getValue(ek, 0x0B00)].slice(22), [0x7C, 0x12, 0x07, 0x1F], "473.2 and 794.3 Hz, the pair it sends");
+	assert.deepEqual([...getValue(ek, 0x0B01)].slice(22), [0, 0, 0, 0], "no pair of its own: it sends the ones it hears");
+	assert.deepEqual(decode(encode(enc)).pagers.map((p) => [p.encAHz10, p.encBHz10]), [[4732, 7943], [0, 0]]);
+	// Each tone has its own length, and any of them may run 60 s (paging.md 3.1): 600 is 100 ms units
+	const long = empty();
+	long.pagers.push({ name: "Long", kind: 1, cap: 0, aHz10: 3217, bHz10: 9281, aLen: 600, bLen: 600,
+		cHz10: 6009, dHz10: 20438, cLen: 600, dLen: 600 });
+	const lk = decodeArea(encode(long).bytes).entries;
+	const lr = [...getValue(lk, 0x0B00)];
+	assert.deepEqual(lr.slice(14, 22), [88, 2, 88, 2, 88, 2, 88, 2]);	// 600 in little endian
+	// the one byte an older firmware reads holds what it can, 25.5 s
+	assert.deepEqual([lr[8], lr[9]], [255, 255]);
+	assert.deepEqual(decode(encode(long)).pagers.map((p) => [p.aLen, p.bLen, p.cLen, p.dLen]), [[600, 600, 600, 600]]);
+	// a channel left pointing past the list (its pager deleted) keeps no assignment, whether the model holds the code
+	// in the list every channel has or in the single field an older editor writes
+	d.channels[0].pagers = [5];
+	assert.equal(getValue(decodeArea(encode(d).bytes).entries, 0x8045), null);
+	delete d.channels[0].pagers;
+	d.channels[0].pager = 5;
+	assert.equal(getValue(decodeArea(encode(d).bytes).entries, 0x8045), null);
+	d.channels[0].pager = 0;
+	// no pagers at all: no keys
+	d.pagers.length = 0;
+	const none = decodeArea(encode(d).bytes).entries;
+	assert.deepEqual([getValue(none, 0x0B00), getValue(none, 0x8044), getValue(none, 0x8045)], [null, null, null]);
+	// and no page groups either
+	assert.deepEqual([getValue(none, 0x804B), getValue(none, 0x8060)], [null, null]);
+});
+
+test("page codes (paging.md 3.1): a channel answers up to ten pagers in a page group, and one stays in 0x8045", async () => {
+	const { decode, encode, empty, newChannel, numberAll } = await import("../static/js/codeplug/model.js");
+	const { decodeArea, getValue } = await import("../static/js/codeplug/kv.js");
+	const { pagerCodes } = await import("../static/js/codeplug/pagers.js");
+	const m = empty();
+	m.pagers.push(...["Engine 1", "Medic 3", "Chief 9", "CD-131"].map((name) =>
+		({ name, kind: 1, cap: 0, aHz10: 4732, bHz10: 7943, aLen: 100, bLen: 200 })));
+	// channel 1 and 2 answer three codes (the same three: one group record), channel 3 one, channel 4 none
+	m.channels.push(newChannel({ name: "Dispatch", pagers: [0, 1, 2] }), newChannel({ name: "EMS", pagers: [0, 1, 2] }),
+		newChannel({ name: "Fire", pager: 3 }), newChannel({ name: "Plain" }));
+	numberAll(m);
+	const ks = decodeArea(encode(m).bytes).entries;
+	// the single code keeps its own byte (channel 3 is pager 4, index 3); the two group channels take 0x804B
+	assert.deepEqual([...getValue(ks, 0x8045)], [0, 0, 4], "channel 3 answers pager 4 (index 3)");
+	assert.deepEqual([...getValue(ks, 0x804B)], [1, 1], "channels 1 and 2 name group 1");
+	// group 1: a count and three indexes + 1, the eleven bytes the record holds
+	assert.deepEqual([...getValue(ks, 0x8060)], [3, 1, 2, 3, 0, 0, 0, 0, 0, 0, 0]);
+	assert.equal(getValue(ks, 0x8061), null, "two channels with the same codes share one group");
+	const d = decode(encode(m));
+	assert.deepEqual(d.channels.map((c) => pagerCodes(c)), [[0, 1, 2], [0, 1, 2], [3], []]);
+	assert.deepEqual(d.channels.map((c) => c.pager ?? null), [null, null, 3, null], "only a single code is c.pager");
+	// a channel of eleven codes is written as ten: the firmware's own limit, not a silent eleventh
+	const many = empty();
+	for (let i = 0; i < 11; i++) many.pagers.push({ name: `P${i}`, kind: 1, cap: 0, aHz10: 4732, bHz10: 7943 });
+	many.channels.push(newChannel({ name: "All", pagers: [...Array(11).keys()] }));
+	numberAll(many);
+	const mk = decodeArea(encode(many).bytes).entries;
+	assert.equal(getValue(mk, 0x8060)[0], 10);
+	assert.equal(getValue(mk, 0x8045), null);
+	assert.deepEqual(decode(encode(many)).channels[0].pagers, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], "the tenth code is the last kept");
+	// a channel that drops back to one code leaves no group behind
+	d.channels[0].pagers = [1];
+	d.channels[1].pagers = [];
+	d.channels[1].pager = null;
+	delete d.channels[1].pagers;
+	delete d.channels[1].pager;
+	const back = decodeArea(encode(d).bytes).entries;
+	assert.equal(getValue(back, 0x804B), null, "no channel names a group: the key goes");
+	assert.equal(getValue(back, 0x8060), null, "and the group records with it");
+	assert.deepEqual([...getValue(back, 0x8045)], [2, 0, 4]);
+});
+
+test("pagers (paging.md 5): the alert sound is 1-3 tones in 0x8046, and an absent one is the radio's own", async () => {
+	const { decode, encode, empty, numberAll } = await import("../static/js/codeplug/model.js");
+	const { decodeArea, getValue } = await import("../static/js/codeplug/kv.js");
+	const m = empty();
+	m.pagerAlert = [{ hz: 800, ms: 250 }, { hz: 1200, ms: 1250 }];
+	numberAll(m);
+	const ks = decodeArea(encode(m).bytes).entries;
+	assert.deepEqual([...getValue(ks, 0x8046)], [2, 0x20, 0x03, 0xFA, 0x00, 0xB0, 0x04, 0xE2, 0x04]);
+	const d = decode(encode(m));
+	assert.deepEqual(d.pagerAlert, [{ hz: 800, ms: 250 }, { hz: 1200, ms: 1250 }]);
+	// a sound the radio can't play is no key at all: too many tones, a tone under the band, over the total
+	for (const bad of [[{ hz: 800, ms: 100 }, { hz: 900, ms: 100 }, { hz: 1000, ms: 100 }, { hz: 1100, ms: 100 }],
+		[{ hz: 100, ms: 200 }], [{ hz: 1000, ms: 1500 }, { hz: 1000, ms: 1500 }]]) {
+		const x = empty();
+		x.pagerAlert = bad;
+		assert.equal(getValue(decodeArea(encode(x).bytes).entries, 0x8046), null);
+	}
+	// none: no key
+	assert.equal(getValue(decodeArea(encode(empty()).bytes).entries, 0x8046), null);
+});
+
+test("MDC contacts (mdc1200.md 3): a contact of mode MDC 1200 keeps a key of its own and names no digital call", async () => {
+	const { decode, encode, empty, newContact, numberAll, validate } = await import("../static/js/codeplug/model.js");
+	const { decodeArea, getValue } = await import("../static/js/codeplug/kv.js");
+	const m = empty();
+	m.contacts.push(newContact({ name: "Dispatch", id: 0x1234, type: "private", mode: "mdc" }),
+		newContact({ name: "Base", id: 2002, type: "private", mode: "dmr" }));
+	numberAll(m);
+	const ks = decodeArea(encode(m).bytes).entries;
+	// the MDC contact leaves its two bits at any: no digital mode finds it by that ID
+	assert.deepEqual([...getValue(ks, 0x8025)], [0b100]);
+	assert.deepEqual([...getValue(ks, 0x8043)], [1]);	// trimmed after the last MDC contact
+	const d = decode(encode(m));
+	assert.deepEqual(d.contacts.map((c) => c.mode), ["mdc", "dmr"]);
+	// an MDC unit ID is 0001-FFFF
+	d.contacts[0].id = 70000;
+	assert.ok(validate(d).some((p) => p.code === "id_mode_range" && p.params.max === 65535));
+	// none marked: neither key is written
+	d.contacts[0].mode = "any";
+	d.contacts[1].mode = "any";
+	d.contacts[0].id = 0x1234;
+	assert.deepEqual([getValue(decodeArea(encode(d).bytes).entries, 0x8043), getValue(decodeArea(encode(d).bytes).entries, 0x8025)],
+		[null, null]);
+});
+
+test("MDC one ID (mdc1200.md 3): a channel keeps its setting alone, and a channel's own ID of an earlier version is dropped", async () => {
+	const { decode, encode, empty, newChannel, numberAll } = await import("../static/js/codeplug/model.js");
+	const { decodeArea, getValue, setValue, putArea } = await import("../static/js/codeplug/kv.js");
+	const m = empty();
+	m.channels.push(newChannel({ name: "FD", mdc: 1 }));
+	m.channels[0].mdcId = 0x1234;		// an earlier version's per-channel ID: no longer written
+	numberAll(m);
+	const img = encode(m);
+	const ks = decodeArea(img.bytes).entries;
+	assert.deepEqual([...getValue(ks, 0x803D)], [1]);
+	assert.equal(getValue(ks, 0x803E), null);
+	assert.equal("mdcId" in decode(img).channels[0], false);
+	// an image that still carries the retired key: read as absent, dropped by the next save
+	putArea(img.bytes, setValue(decodeArea(img.bytes).entries, 0x803E, Uint8Array.of(0x34, 0x12)));
+	assert.equal(getValue(decodeArea(img.bytes).entries, 0x803E).length, 2);
+	const again = decodeArea(encode(decode(img)).bytes).entries;
+	assert.equal(getValue(again, 0x803E), null);
+	assert.deepEqual([...getValue(again, 0x803D)], [1]);
 });
 
 test("RadioReference (update 20): transmit only on a Ham tag in an amateur band, never 420-430 MHz; a section all skipped isn't counted", async () => {
@@ -780,12 +1167,14 @@ test("RadioReference system page, newer layout: bare talkgroup tables under 'Nam
 	assert.deepEqual(sp.talkgroups.sections[0].rows.map((r) => [r.dec, r.mode, r.alpha]),
 		[["1100", "D", "LC SO All Call"], ["1101", "D", "LC SO Dispatch"], ["1102", "D Enc", "LC SO Tac 1"], ["1103", "D enc", "LC SO Tac 2"]]);
 	const pv = previewRrSystem(sp, { skipEncrypted: true });
-	assert.deepEqual([pv.talkgroups, pv.categories, pv.encrypted, pv.partial, pv.phase2], [5, 2, 1, 1, 1]);
+	assert.deepEqual([pv.talkgroups, pv.categories, pv.encrypted, pv.partial, pv.phase2], [4, 2, 1, 1, 1],
+		"2202 is TDMA: counted, not imported");
 	const m = empty();
 	const r = importRrSystem(m, sp);
-	assert.equal(r.counts.channels, 5);
-	assert.deepEqual(m.zones.map((z) => [z.name, z.channels.length]), [["Sheriff", 3], ["Fire/EMS", 2]]);
-	assert.deepEqual(m.channels.map((c) => c.contact.id), [1100, 1101, 1103, 2201, 2202]);
+	assert.equal(r.counts.channels, 4);
+	assert.ok(r.notes.some((n) => n.code === "phase2_skipped" && n.n === 1));
+	assert.deepEqual(m.zones.map((z) => [z.name, z.channels.length]), [["Sheriff", 3], ["Fire/EMS", 1]]);
+	assert.deepEqual(m.channels.map((c) => c.contact.id), [1100, 1101, 1103, 2201]);
 });
 
 test("trunked contacts (w2wfp.md 28): an import ties its talkgroups to the system, apart from a conventional contact of the same ID; key 0x8028 round-trips", async () => {
@@ -798,7 +1187,7 @@ test("trunked contacts (w2wfp.md 28): an import ties its talkgroups to the syste
 	importRrSystem(m, parseRrSystem(RR_BARE), { skipEncrypted: true });
 	const sys = m.w2systems[0].trunk;
 	const tg = m.contacts.filter((c) => c.trunk === sys);
-	assert.deepEqual(tg.map((c) => c.id).sort(), [1100, 1101, 1103, 2201, 2202]);
+	assert.deepEqual(tg.map((c) => c.id).sort(), [1100, 1101, 1103, 2201]);
 	assert.equal(m.contacts.find((c) => c.name === "Conv 1100").trunk, undefined, "the conventional one is left alone");
 	assert.ok(m.channels.every((c) => c.contact.trunk === sys), "the system's channels use its own contacts");
 	// saved and read: the systems kept, by number
@@ -807,7 +1196,7 @@ test("trunked contacts (w2wfp.md 28): an import ties its talkgroups to the syste
 	assert.ok(v && v[0] === 0 && v.some((x) => x === sys.number));
 	const d = decode(img);
 	const dsys = d.w2systems[0].trunk;
-	assert.deepEqual(d.contacts.filter((c) => c.trunk === dsys).map((c) => c.id).sort(), [1100, 1101, 1103, 2201, 2202]);
+	assert.deepEqual(d.contacts.filter((c) => c.trunk === dsys).map((c) => c.id).sort(), [1100, 1101, 1103, 2201]);
 	assert.equal(d.contacts.find((c) => c.name === "Conv 1100").trunk, undefined);
 	// contacts only for a system: a table pasted, no channels made
 	const n = d.channels.length;
@@ -819,6 +1208,25 @@ test("trunked contacts (w2wfp.md 28): an import ties its talkgroups to the syste
 	// none tied: the key goes
 	for (const c of d.contacts) delete c.trunk;
 	assert.equal(getValue(decodeArea(encode(d).bytes).entries, KEY_CONTACT_SYS), null);
+});
+
+test("a talkgroup table's dialog picks its trunked system by itself (pickTrunk)", async () => {
+	const { pickTrunk } = await import("../static/js/codeplug/rr.js");
+	const { empty } = await import("../static/js/codeplug/model.js");
+	const m = empty();
+	assert.equal(pickTrunk(m, "Erie County"), -1, "no trunked system yet");
+	const a = { number: 1, type: 3, name: "Erie County", tx: false, entries: [] };
+	m.systems.push(a);
+	m.w2systems.push({ name: "Erie County", proto: "p25t", squelch: null, tot: null, trunk: a });
+	assert.equal(pickTrunk(m, "Whatever"), 0, "the codeplug's only trunked system");
+	const b = { number: 2, type: 3, name: "Niagara", tx: false, entries: [] };
+	m.systems.push(b);
+	m.w2systems.push({ name: "Niagara", proto: "p25t", squelch: null, tot: null, trunk: b });
+	assert.equal(pickTrunk(m, "niagara"), 1, "the one named like the zone or file");
+	assert.equal(pickTrunk(m, "Buffalo"), -1, "neither: the user picks");
+	// a system without its trunked record is no place for talkgroups
+	m.w2systems.push({ name: "Draft", proto: "p25t", squelch: null, tot: null, trunk: null });
+	assert.equal(pickTrunk(m, "Draft"), -1);
 });
 
 test("display styles (update 21): keys 0x8029-0x802C round-trip; absent reads null; the UTC offset is signed", async () => {
@@ -1030,22 +1438,341 @@ test("an NXDN conventional system sits under Conventional in the Talkgroups and 
 	assert.ok(!contactOptions(m, newChannel({ name: "D", mode: "dmr" }), t).some(([, l]) => l === "KH Security" || l === "NC LE 1"));
 });
 
-test("a channel's RX Group List is locked to its system's Group ID Scan list when the system sets one", async () => {
-	const { systemRxList, columns } = await import("../static/js/editor/views.js");
+test("Group ID scan (w2wfp.md 9): the channel's own flag locks its RX Group List and is stored in the record", async () => {
+	const { channelForm, columns } = await import("../static/js/editor/views.js");
 	const { empty, newChannel } = await import("../static/js/codeplug/model.js");
+	const { blankChannel, encodeChannel, decodeChannel } = await import("../static/js/codeplug/records.js");
 	const m = empty();
-	const list = { name: "CH Scan", contacts: [] }, own = { name: "Own", contacts: [] };
-	m.rxLists.push(list, own);
-	m.w2systems = [{ name: "Catholic Health", proto: "dmr", rxList: list }, { name: "Per channel", proto: "dmr", rxList: null }];
-	const a = newChannel({ name: "SIS", mode: "dmr" }), b = newChannel({ name: "X", mode: "dmr" });
-	a.w2sys = 0;
-	b.w2sys = 1;
-	a.rxList = own;
-	b.rxList = own;
-	assert.equal(systemRxList(m, a), list);
-	assert.equal(systemRxList(m, b), null);
+	const own = { name: "Own", contacts: [] };
+	m.rxLists.push(own);
+	m.w2systems = [{ name: "Catholic Health", proto: "dmr", rxList: null }];
+	const a = newChannel({ name: "SIS", mode: "dmr", w2sys: 0, rxList: own });
+	const b = newChannel({ name: "ALL", mode: "dmr", w2sys: 0, rxList: own, groupScan: true });
+	// the system no longer sets it: a channel's own list is its own
 	const col = columns("channels", m, (k) => k).find((c) => c.key === "rxList");
-	assert.equal(col.readOnly(a), true);
-	assert.equal(col.readOnly(b), false);
-	assert.equal(col.get(a), list, "the grid shows the system's list");
+	assert.equal(col.readOnly(a), false);
+	assert.equal(col.readOnly(b), true, "hearing every group leaves no list to choose");
+	assert.equal(col.get(a), own, "the grid shows the channel's own list");
+	// the dialog: the same lock, and the box that makes it
+	const fields = channelForm(m, (k) => k);
+	const rx = fields.find((f) => f.key === "rxList"), gs = fields.find((f) => f.key === "groupScan");
+	assert.equal(rx.disabled(a), false);
+	assert.equal(rx.disabled(b), true);
+	assert.equal(gs.type, "bool");
+	assert.ok(gs.show(a) && gs.show(b), "a DMR channel offers it");
+	assert.ok(!gs.show(newChannel({ name: "FM" })), "an analog channel does not");
+	// record byte 0x31 (open-firmware-cps.md 7.3.3): bit 6 the timeslot, bit 0 Group ID scan
+	const rec = blankChannel();
+	encodeChannel(b, rec);
+	assert.equal(rec[0x31], 0x01, "TS1 and Group ID scan");
+	assert.equal(decodeChannel(rec).groupScan, true);
+	encodeChannel({ ...b, timeslot: 2 }, rec);
+	assert.equal(rec[0x31], 0x41, "TS2 on top of it");
+	encodeChannel(a, rec);
+	assert.equal(rec[0x31], 0x00, "the box off clears it, TS1 and no scan");
+	assert.equal(decodeChannel(rec).groupScan, false);
+});
+
+test("channels: truly duplicate channels are found; the same frequency with any difference is not a duplicate", () => {
+	// W2WFP (w2wfp.md 45): the Problems tab's tool removes these. Two channels on one frequency that differ in anything
+	// (a name, a tone, a mode) are two channels and both stay
+	const m = empty();
+	const a = newChannel({ name: "MHB" });
+	const b = newChannel({ name: "MHB" });			// byte for byte the same as a
+	const c = newChannel({ name: "MHB two" });		// same frequency, another name
+	const d = newChannel({ name: "MHB", rxTone: "67.0" });	// same name and frequency, a tone
+	const e = newChannel({ name: "MHB", mode: "dmr", colorCode: 1 });	// same name and frequency, another mode
+	m.channels = [a, b, c, d, e];
+	assert.deepEqual(duplicateChannels(m), [b]);
+	remove(m, "channels", duplicateChannels(m));
+	assert.deepEqual(m.channels, [a, c, d, e]);
+	assert.equal(duplicateChannels(m).length, 0);
+});
+
+test("channels: a zone and a scan list that held both keep the copy that stays", () => {
+	const m = empty();
+	const a = newChannel({ name: "MHB" });
+	const b = newChannel({ name: "MHB" });
+	const other = newChannel({ name: "Other", rxHz: 145500000, txHz: 145500000 });
+	m.channels = [a, b, other];
+	m.zones = [{ name: "Zone 1", channels: [a, b, other] }];
+	m.scanLists = [{ name: "Scan", channels: [a, b], p1: { kind: "channel", ch: b }, p2: { kind: "none" } }];
+	remove(m, "channels", duplicateChannels(m));
+	assert.deepEqual(m.zones[0].channels, [a, other]);
+	assert.deepEqual(m.scanLists[0].channels, [a]);
+	assert.equal(m.scanLists[0].p1.ch, null, "a priority channel that was the duplicate is cleared");
+});
+
+test("channels: three copies of one channel leave the first, and only the first", () => {
+	const m = empty();
+	const a = newChannel({ name: "Copy", rxHz: 446006250 }), b = newChannel({ name: "Copy", rxHz: 446006250 }),
+		c = newChannel({ name: "Copy", rxHz: 446006250 });
+	m.channels = [a, b, c];
+	assert.deepEqual(duplicateChannels(m), [b, c]);
+	remove(m, "channels", duplicateChannels(m));
+	assert.deepEqual(m.channels, [a]);
+});
+
+test("mic gain a mode (w2wfp.md 36.4): keys 0x803F-0x8042 round-trip, absent reads null, out of range is refused", () => {
+	// The P25 report: one gain a mode, so P25 goes up without FM, DMR or NXDN moving
+	const m = empty();
+	assert.equal(m.general.micGainFm ?? null, null);
+	m.general = { ...m.general, micGainFm: 8, micGainDmr: 4, micGainNxdn: 6, micGainP25: 10 };
+	const back = decode(encode(m));
+	assert.equal(back.general.micGainFm, 8);
+	assert.equal(back.general.micGainDmr, 4);
+	assert.equal(back.general.micGainNxdn, 6);
+	assert.equal(back.general.micGainP25, 10);
+	// absent: no key, and the mode sends the radio's Mic gain
+	assert.equal(decode(encode(empty())).general.micGainP25 ?? null, null);
+	// a step past 10 is a Problem, as the radio's own Mic gain is
+	const bad = empty();
+	bad.general = { ...bad.general, micGainP25: 11 };
+	assert.ok(validate(bad).some((x) => x.code === "range" && x.field === "micGainP25"));
+	// and the four are independent of the radio's own Mic gain
+	const both = empty();
+	both.general = { ...both.general, micGain: 5, micGainP25: 9 };
+	const b2 = decode(encode(both));
+	assert.equal(b2.general.micGain, 5);
+	assert.equal(b2.general.micGainP25, 9);
+});
+
+test("contacts deleted in bulk: every channel and RX list that named one stops naming it (the tree's Delete selected)", async () => {
+	const { empty, newContact, newChannel, remove } = await import("../static/js/codeplug/model.js");
+	const m = empty();
+	const a = newContact({ name: "A", id: 101, type: "group" });
+	const b = newContact({ name: "B", id: 102, type: "group" });
+	const c = newContact({ name: "C", id: 103, type: "private" });
+	const keep = newContact({ name: "Keep", id: 104, type: "group" });
+	m.contacts.push(a, b, c, keep);
+	const one = newChannel({ name: "One", contact: a });
+	const two = newChannel({ name: "Two", contact: keep });
+	m.channels.push(one, two);
+	m.rxLists.push({ number: null, name: "L", contacts: [a, b, keep] });
+	remove(m, "contacts", [a, b, c]);
+	assert.deepEqual(m.contacts, [keep]);
+	assert.equal(one.contact, null);
+	assert.equal(two.contact, keep);
+	assert.deepEqual(m.rxLists[0].contacts, [keep]);
+});
+
+test("pagers (paging.md 3): a two-tone page carries no cap code, and a pager no channel answers is a problem", async () => {
+	const { decode, encode, empty, newChannel, numberAll, validate } = await import("../static/js/codeplug/model.js");
+	const { decodeArea, getValue } = await import("../static/js/codeplug/kv.js");
+	const m = empty();
+	// a page made in the editor and then switched to two-tone keeps the QCII default in its cap field
+	m.pagers.push({ name: "FD", kind: 1, cap: 123, aHz10: 4732, bHz10: 7943, aLen: 100, bLen: 200 });
+	m.channels.push(newChannel({ name: "Fire" }), newChannel({ name: "Plain" }));
+	numberAll(m);
+	const rec = [...getValue(decodeArea(encode(m).bytes).entries, 0x0B00)];
+	assert.deepEqual([rec[0], rec[2], rec[3]], [3, 0, 0], "a two-tone record writes no cap code");
+	const d = decode(encode(m));
+	assert.equal(d.pagers[0].cap, 0, "a two-tone page reads back without a cap code");
+	assert.deepEqual([d.pagers[0].aHz10, d.pagers[0].bHz10, d.pagers[0].aLen, d.pagers[0].bLen], [4732, 7943, 100, 200]);
+	// the radio arms a channel's tone decoder only for the pager that channel is given
+	const unused = validate(m).filter((x) => x.code === "pager_unused");
+	assert.deepEqual(unused.map((x) => [x.level, x.table, x.params.n]), [["warning", "w2pager", 1]]);
+	m.channels[0].pager = 0;
+	assert.ok(!validate(m).some((x) => x.code === "pager_unused"), "an answered pager is no problem");
+});
+
+test("a trunked talkgroup list with no system yet keeps its place in the Trunked section (w2wfp.md 37)", async () => {
+	const { empty, encode, decode } = await import("../static/js/codeplug/model.js");
+	const { decodeArea, getValue } = await import("../static/js/codeplug/kv.js");
+	const { KEY_FOLDERS, newFolder } = await import("../static/js/codeplug/contactfolders.js");
+	const m = empty();
+	m.folders = [newFolder({ name: "County TGs", trunked: true }), newFolder({ name: "Plain", kind: "tg" })];
+	const fv = getValue(decodeArea(encode(m).bytes).entries, KEY_FOLDERS);
+	assert.equal(fv[0], 2);
+	assert.equal(fv[1] & 8, 8);		// the flag: the Trunked section's own list, not Conventional's
+	assert.equal(fv[1 + 3 + 10] & 8, 0);	// a plain group is Conventional's
+	const d = decode(encode(m));
+	assert.deepEqual(d.folders.map((f) => [f.name, !!f.trunked]), [["County TGs", true], ["Plain", false]]);
+});
+
+// --- Capacity Plus (mode_cp.js, docs/spec/dmr-capacity-plus.md) ---
+
+// A Capacity Plus page as RadioReference copies it: no control channel, the site's carriers, its talkgroups
+const RR_CAP_PLUS = [
+	T("System Name:", "Erie County Cap+"), T("System Type:", "DMR Motorola Capacity Plus (TRBO)"), T("System Voice:", "DMR"),
+	T("SITE", "NAME", "COUNTY", "FREQUENCIES", ""), T("001 (1)", "Hamburg", "Erie", ""), "3 FREQS",
+	"01", "451.1125", "02", "452.2125", "03", "453.3125",
+	"Hamburg talkgroups Copy", T("DEC", "MODE", "ALPHA TAG", "DESCRIPTION", "TAG"),
+	T("101", "D", "Highway", "Highway Dept", "Public Works"), T("102", "D", "Parks", "Parks", "Public Works"),
+].join("\n");
+
+test("RadioReference system page: a Capacity Plus page makes a system the radio follows, with its repeaters and 8-bit groups", async () => {
+	const { parseRrSystem, previewRrSystem, importRrSystem, cpRepeaters } = await import("../static/js/codeplug/rr.js");
+	const { empty, decode, encode } = await import("../static/js/codeplug/model.js");
+	const { decodeArea, getValue } = await import("../static/js/codeplug/kv.js");
+	const { decodeSystemRecord } = await import("../static/js/codeplug/channelmodes.js");
+	const sp = parseRrSystem(RR_CAP_PLUS);
+	assert.deepEqual([sp.proto, sp.variant], ["capplus", "capplus"]);
+	assert.deepEqual(sp.sites.map((s) => s.freqs.map((f) => f.hz)), [[451112500, 452212500, 453312500]]);
+	// two frequencies to a repeater: RX then TX, the odd one left as an RX alone
+	assert.deepEqual(cpRepeaters(sp), [
+		{ rxHz: 451112500, txHz: 452212500, cc: null },
+		{ rxHz: 453312500, txHz: 0, cc: null },
+	]);
+	const pv = previewRrSystem(sp);
+	assert.deepEqual([pv.capplus, pv.repeaters, pv.repsLeft, pv.talkgroups], [true, 2, 0, 2]);
+
+	const m = empty();
+	const r = importRrSystem(m, sp);
+	assert.equal(m.w2systems.length, 1);
+	const s = m.w2systems[0];
+	assert.deepEqual([s.name, s.proto], ["Erie County Cap+", "capplus"]);
+	const x = s.trunk;
+	assert.ok(m.systems.includes(x) && x.type === 5, "system type 5");
+	assert.equal(x.tx, false, "a follower never transmits");
+	assert.deepEqual(x.fields.repeaters, [{ rxHz: 451112500, txHz: 452212500, cc: null }, { rxHz: 453312500, txHz: 0, cc: null }]);
+	assert.deepEqual([x.fields.followAll, x.fields.privateCalls, x.fields.lateEntry], [false, true, true]);
+	assert.deepEqual(r.counts, { channels: 2, zones: 1, contacts: 2, sites: 1, controls: 0, repeaters: 2, system: "Erie County Cap+" });
+	assert.deepEqual(m.channels.map((c) => [c.kind, c.system === x, c.contact.id, c.tagTx]), [[5, true, 101, false], [5, true, 102, false]]);
+	assert.deepEqual(m.channels.map((c) => c.rxHz), [451112500, 451112500], "a talk group takes the pool's first repeater as its record's frequency");
+
+	// the record: the block straight after the generic header, as section 1 of the contract has it
+	const v = getValue(decodeArea(encode(m).bytes).entries, 0x0100);
+	const h = decodeSystemRecord(v);
+	assert.equal(h.type, 5);
+	assert.equal(h.block.length, 4 + 9 * 2 + 2 * 2, "exactly the pool it holds");
+	const u32 = (b, o) => b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24);
+	assert.deepEqual([...h.block.subarray(0, 4)], [1, 0x06, 2, 2], "version 1, the options, the two counts");
+	assert.deepEqual([u32(h.block, 4), u32(h.block, 8), h.block[12]], [451112500, 452212500, 0xFF]);
+	assert.deepEqual([u32(h.block, 13), u32(h.block, 17), h.block[21]], [453312500, 0, 0xFF]);
+	assert.deepEqual([...h.block.subarray(22)], [101, 0, 102, 0], "the group addresses, from the system's channels");
+
+	// a save and a read keep it, and the talk groups come back as the system's channels
+	const d = decode(encode(m));
+	assert.equal(d.w2systems[0].proto, "capplus");
+	assert.ok(d.w2systems[0].trunk && d.systems.includes(d.w2systems[0].trunk));
+	assert.deepEqual(d.w2systems[0].trunk.fields.repeaters, [{ rxHz: 451112500, txHz: 452212500, cc: null }, { rxHz: 453312500, txHz: 0, cc: null }]);
+	assert.deepEqual(d.channels.map((c) => [c.kind, c.contact.id]), [[5, 101], [5, 102]]);
+
+	// the same page again updates the system: no second one, no doubled talkgroups
+	const again = importRrSystem(m, sp);
+	assert.equal(m.w2systems.length, 1);
+	assert.equal(m.channels.length, 2);
+	assert.ok(again.notes.some((n) => n.code === "updated"));
+});
+
+test("Capacity Plus: an address above 255 can't be followed, and Connect Plus is still a different protocol", async () => {
+	const { parseRrSystem, importRrSystem, RrError, previewRrSystem } = await import("../static/js/codeplug/rr.js");
+	const { empty } = await import("../static/js/codeplug/model.js");
+	const page = parseRrSystem([T("System Name:", "Wide Cap+"), T("System Type:", "DMR Motorola Capacity Plus (TRBO)"),
+		T("System Voice:", "DMR"), T("SITE", "NAME", "COUNTY", "FREQUENCIES", ""), T("001 (1)", "Hub", "Erie", ""),
+		"2 FREQS", "01", "451.1125", "02", "452.2125",
+		"Hub talkgroups Copy", T("DEC", "MODE", "ALPHA TAG", "DESCRIPTION", "TAG"),
+		T("101", "D", "Dock", "Dock", "Business"), T("4096", "D", "Wide", "Wide", "Business")].join("\n"));
+	const m = empty();
+	const r = importRrSystem(m, page);
+	assert.deepEqual(m.channels.map((c) => c.contact.id), [101], "only the 8-bit address is followed");
+	assert.ok(r.notes.some((n) => n.code === "addr_range" && n.n === 1));
+
+	// a linked page's repeaters beyond the pool are left out, and counted
+	const many = parseRrSystem([T("System Name:", "Big Cap+"), T("System Type:", "DMR Linked Capacity Plus"),
+		T("System Voice:", "DMR"), T("SITE", "NAME", "COUNTY", "FREQUENCIES", ""), T("001 (1)", "Hub", "Erie", ""),
+		"20 FREQS", ...Array.from({ length: 20 }, (_, i) => [`${String(i + 1).padStart(2, "0")}`, `${(451 + 0.1 * i).toFixed(4)}`]).flat()].join("\n"));
+	assert.equal(many.proto, "capplus", "Linked Capacity Plus is followed too");
+	assert.deepEqual([previewRrSystem(many).repeaters, previewRrSystem(many).repsLeft], [8, 2]);
+	const m2 = empty();
+	const r2 = importRrSystem(m2, many);
+	assert.equal(m2.w2systems[0].trunk.fields.repeaters.length, 8);
+	assert.ok(r2.notes.some((n) => n.code === "cp_reps_left" && n.n === 2));
+
+	// Connect Plus and XPT still refuse: a different control channel, not built
+	const conplus = parseRrSystem([T("System Name:", "Harbor Con+"), T("System Type:", "DMR Motorola Connect Plus (TRBO)"),
+		T("System Voice:", "DMR"), T("SITE", "NAME", "COUNTY", "FREQUENCIES", ""), T("001 (1)", "Pier", "Harbor", ""),
+		"2 FREQS", "01", "451.1125", "02", "452.2125"].join("\n"));
+	assert.equal(conplus.proto, "dmr");
+	assert.throws(() => importRrSystem(empty(), conplus), (e) => e instanceof RrError && e.code === "trunk_dmr");
+});
+
+test("a region's system page (8 sites, 840 talkgroups, Phase 1 and 2 mixed): whole, or its categories picked", async () => {
+	const { parseRrSystem, previewRrSystem, importRrSystem } = await import("../static/js/codeplug/rr.js");
+	const { empty, encode, decode } = await import("../static/js/codeplug/model.js");
+	const L = ["System Name:\tCentral New York Interoperable Communications Consortium (CNYICC)", "System Type:\tProject 25 Phase II",
+		"System Voice:\tAPCO-25 Common Air Interface Exclusive", "System ID:\tSysid: 2AE WACN: BEE00", "", "Sites and Frequencies", "?",
+		T("Frequencies", "")];
+	["Onondaga", "Madison", "Cayuga", "Oswego", "Oneida", "Jefferson", "Broome East", "Broome West"].forEach((n, i) => {
+		L.push(T("1 (1)", `00${i + 1} (1)`, "2A" + i, `${n} Simulcast`, n, ""), "8 freqs · 4 control");
+		for (let k = 0; k < 8; k++) {
+			L.push((460.0125 + 0.0125 * (i * 8 + k)).toFixed(4));
+			if (k < 4) L.push("Ctrl");
+		}
+	});
+	const cats = ["Interop", "Onondaga Law", "Onondaga Fire", "Madison", "Cayuga", "Oswego", "Oneida", "Jefferson", "Broome",
+		"NYS", "Hospitals", "Schools"];
+	let id = 1000;
+	for (const c of cats) {
+		L.push(c + " ", "Copy ", T("DEC ", "MODE ", "ALPHA TAG", "DESCRIPTION", "TAG"));
+		for (let j = 0; j < 70; j++) L.push(T(String(id++), ["D", "T", "DE", "TE"][(j * 7 + c.length) % 4], `${c.slice(0, 6)} ${j}`, `${c} ${j}`, "Law"));
+	}
+	const sp = parseRrSystem(L.join("\r\n"));
+	assert.equal(sp.sites.length, 8);
+	assert.equal(sp.talkgroups.sections.length, 12);
+	const all = previewRrSystem(sp, { skipEncrypted: false });
+	assert.equal(all.phase2, 420, "TDMA talkgroups: counted, never imported");
+	assert.equal(all.talkgroups, 420);
+	assert.equal(all.fits, true, "every Phase 1 talkgroup of the region fits the area and its continuation");
+	const whole = empty();
+	const rw = importRrSystem(whole, sp, { skipEncrypted: false });
+	assert.equal(rw.counts.channels, 420, "the whole region");
+	assert.ok(!rw.notes.some((n) => n.code === "area_full"));
+	const back = decode(encode(whole));
+	assert.equal(back.channels.length, 420);
+	assert.equal(back.channels.filter((c) => c.kind).length, 420, "every channel's tag read back, the continuation's too");
+	// What the dialog's category boxes hand the importer: the page with the sections ticked
+	const pick = (names) => ({ ...sp, talkgroups: { ...sp.talkgroups, sections: sp.talkgroups.sections.filter((x) => names.includes(x.name.trim())) } });
+	const some = pick(["Interop", "Onondaga Law", "Onondaga Fire", "Madison"]);
+	assert.equal(previewRrSystem(some, { skipEncrypted: false }).fits, true);
+	const m = empty();
+	const r = importRrSystem(m, some, { skipEncrypted: false });
+	assert.equal(r.counts.channels, 140, "every Phase 1 talkgroup of the four categories");
+	assert.ok(!r.notes.some((n) => n.code === "area_full"));
+	assert.equal(decode(encode(m)).channels.length, 140);
+});
+
+
+// W2WFP (w2wfp.md 47): broadcast stations are the radio's FM radio. A codeplug's channels in 65-108 MHz are dropped
+// when it is read, so the next write removes them; the importer's bands leave the band out
+test("FM broadcast channels are dropped on read and never imported", async () => {
+	const { empty, encode, decode, newChannel, numberAll, radioBandOk } = await import("../static/js/codeplug/model.js");
+	const m = empty();
+	const a = newChannel({ name: "WXYZ", rxHz: 101100000, txHz: 101100000, rxOnly: true });
+	const b = newChannel({ name: "2m", rxHz: 146520000, txHz: 146520000 });
+	m.channels.push(a, b);
+	m.zones.push({ name: "Z", channels: [a, b] });
+	numberAll(m);
+	const back = decode(encode(m));
+	assert.equal(back.bcastRemoved, 1);
+	assert.deepEqual(back.channels.map((c) => c.name), ["2m"]);
+	assert.deepEqual(back.zones[0].channels.map((c) => c.name), ["2m"]);
+	assert.equal(decode(encode(back)).bcastRemoved, undefined);
+	assert.equal(radioBandOk(98100000), false);
+	assert.equal(radioBandOk(118100000), true);
+});
+
+// A trunked system's talkgroup list draws (a codeplug with P25 trunk talkgroups threw "tgOf is not defined" on open)
+test("talkgroup personalities draw with their group", async () => {
+	const { personalityTab } = await import("../static/js/editor/kpg.js");
+	const { empty } = await import("../static/js/codeplug/model.js");
+	let all = [];
+	const h = (tag, attrs, ...kids) => {
+		const o = { tag, attrs, kids: kids.flat(), on: {}, style: {}, classList: { add() {}, remove() {}, toggle() {} },
+			addEventListener(k, f) { o.on[k] = f; }, append() {}, appendChild() {}, setAttribute() {} };
+		all.push(o);
+		return o;
+	};
+	const m = empty();
+	const g = { name: "Fire 1", id: 1, type: "group" };
+	m.contacts.push(g);
+	m.w2systems = [{ name: "FM", proto: "fm" }, { name: "Trunk", proto: "p25t" }];
+	m.channels.push({ name: "TG 1", kind: 3, rxHz: 453150000, txHz: 453150000, w2sys: 1, contact: g });
+	const ctx = { model: m, t: (k) => k, h, button: (l, f, o) => h("button", o, l), change() {}, openChannel() {},
+		refresh() { all = []; personalityTab(ctx); } };
+	personalityTab(ctx);
+	all.filter((x) => x.tag === "tr" && x.on.click)[1].on.click();	// pick the trunked system
+	assert.ok(all.some((x) => x.tag === "td" && x.kids.includes("1  Fire 1")), "the list shows the talkgroup");
+	assert.ok(all.some((x) => x.tag === "input" && x.attrs?.value === 1), "the editor shows its ID");
 });

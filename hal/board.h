@@ -118,6 +118,9 @@ typedef struct {
 	bool (*diag_line)(uint8_t i, char *buf, uint8_t len);
 	// Optional: zero the counters behind diag_line (the debug link's RESET_COUNTERS)
 	void (*diag_reset)(void);
+	// Optional: a digit held on the diagnostics page (0-9), for the board's bench checks that act on the hardware.
+	// True: taken. Runs in the UI task
+	bool (*diag_key)(uint8_t digit);
 	// Optional: line i of the board's own debug link view keys as "key=value" (the debug link's `board` section adds
 	// the "board." prefix; the keys are listed in the radio's hardware spec); false past the last line
 	bool (*view_line)(uint8_t i, char *buf, uint8_t len);

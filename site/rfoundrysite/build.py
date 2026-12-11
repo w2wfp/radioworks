@@ -79,8 +79,11 @@ class Site:
 		# the branch this site is built from, for the flasher's default build ref: Cloudflare's, else the checked-out one
 		# (empty on a detached HEAD)
 		self.branch = os.environ.get("CF_PAGES_BRANCH") or repo.git("branch", "--show-current", default="")
-		self.git_dirty = bool(repo.git("status", "--porcelain", "--untracked-files=no"))
-		self.version = repo.git("describe", "--tags", "--always", "--dirty", default=self.git)
+		self.git_dirty = bool(repo.git("status", "--porcelain", "--untracked-files=no")) and not os.environ.get("RFOUNDRY_VERSION")
+		# A release build names itself (RFOUNDRY_VERSION), and a release is never stamped "dirty": what ships is built
+		# from the tree as it is, and nobody wants a product called 2.0.0-dirty
+		self.release_version = os.environ.get("RFOUNDRY_VERSION", "")
+		self.version = self.release_version or repo.git("describe", "--tags", "--always", "--dirty", default=self.git)
 		now = datetime.datetime.now(datetime.timezone.utc)
 		self.built = now.strftime("%Y-%m-%d")
 		self.built_at, self.built_iso = now.strftime("%Y-%m-%d %H:%M UTC"), now.strftime("%Y-%m-%dT%H:%MZ")
@@ -115,6 +118,11 @@ class Site:
 		self.variants = repo.variants()
 		vids = [v["id"] for v in self.variants]
 		self.boards, self.planned = repo.boards(list(self.fmap), vids)
+		# W2WFP (docs/spec/w2wfp.md 34): RadioWorks ships for the DM-32UV and nothing else, so it lists and installs for
+		# that radio alone. The registry still knows the others; a page that showed them would offer a build that does
+		# not run on the radio it names
+		self.boards = [b for b in self.boards if b["id"] == W2_RADIO]
+		self.planned = []
 		# board.toml order: the first is the home page's radio
 		self.boards.sort(key=lambda b: (BOARD_ORDER[b["status"]], b["order"]))
 		self.flash = repo.flash_boards()

@@ -28,7 +28,7 @@ reads its manual and `--help`, and contains none of its code. Facts below marked
 
 - Radio info (area 9) radio type 7 ([open-firmware-cps.md](open-firmware-cps.md) 4, `boards/md380/board.c`):
   qdmr's OpenUV380 driver. USB 1FC9:0094 serial, like the DM-1701 ([cps-protocol.md](cps-protocol.md) 2).
-- Limits: 1024 channels, 68 zones of 80 channels, 1024 contacts, 76 RX group lists of 32 contacts
+- Limits: 1024 channels, 68 zones of up to 100 channels, 1024 contacts, 76 RX group lists of 32 contacts
   ([open-firmware-cps.md](open-firmware-cps.md) 7.2-7.3). A stock MD-380 holds 1000 channels, 1000 contacts,
   250 zones of 16 channels and 250 RX group lists. In practice only zones and RX group lists can overflow.
 - SPI flash: on a 16 MB part the DM-1701 map applies, on a 1 MB part the same map up to its end

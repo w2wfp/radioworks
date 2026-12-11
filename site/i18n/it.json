@@ -1529,6 +1529,7 @@
  "editor.qdmr.saved_title": "YAML qdmr salvato",
  "editor.qdmr.saved_notes": "Il file è stato salvato. Un file qdmr non ha posto per alcune impostazioni, quindi sono state cambiate o omesse:",
  "editor.qdmr.undo_hint": "Annulla ripristina l'intera importazione.",
+ "editor.rr.tg_none": "Non c'è ancora nessun sistema trunking: aggiungine uno nella scheda Modo/Canale, poi importa i talkgroup al suo interno. Importandoli ora finirebbero in Convenzionale.",
  "editor.chirp.save": "Elenco canali CHIRP (.csv)",
  "editor.chirp.saved_title": "CSV CHIRP salvato",
  "editor.chirp.saved_notes": "Il file è stato salvato. CHIRP non ha posto per alcuni canali:",
@@ -1569,8 +1570,8 @@
  "editor.qdmr.note.dcs_polarity": "{n} toni DCS sono stati impostati con polarità normale (N): la polarità del codeplug originale non viene ancora letta. Controlla quelli che devono essere invertiti (I).",
  "editor.qdmr.note.list_cut.one": "{n} lista gruppi RX ha più di 32 contatti; gli altri sono stati scartati.",
  "editor.qdmr.note.list_cut.other": "{n} liste gruppi RX hanno più di 32 contatti; gli altri sono stati scartati.",
- "editor.qdmr.note.zone_cut.one": "{n} zona ha più di 80 canali; gli altri sono stati scartati.",
- "editor.qdmr.note.zone_cut.other": "{n} zone hanno più di 80 canali; gli altri sono stati scartati.",
+ "editor.qdmr.note.zone_cut.one": "{n} zona ha più di 100 canali; gli altri sono stati scartati.",
+ "editor.qdmr.note.zone_cut.other": "{n} zone hanno più di 100 canali; gli altri sono stati scartati.",
  "editor.qdmr.note.path_cut": "{n} configurazioni APRS hanno più di due voci di percorso; le prime due sono state mantenute.",
  "editor.qdmr.note.icon_unknown": "{n} icone APRS non hanno corrispondente; si usa invece l'icona dell'auto.",
  "editor.qdmr.note.icon_export": "{n} simboli APRS per cui qdmr non ha icona; sono stati salvati senza icona.",
@@ -2399,5 +2400,12 @@
  "editor.w2.dst_off": "No (ora solare tutto l'anno)",
  "editor.w2.dst_us": "USA / Canada",
  "editor.w2.dst_eu": "Europa",
- "editor.w2.dst_help": "La radio sposta l'orologio avanti e indietro di un'ora nelle date della regola, dalla data del GPS. Zulu non cambia."
+ "editor.w2.dst_help": "La radio sposta l'orologio avanti e indietro di un'ora nelle date della regola, dalla data del GPS. Zulu non cambia.",
+ "editor.rr.cats.title": "Categorie da importare (gruppi ascoltabili in ciascuna):",
+ "editor.rr.cats.all": "Tutte",
+ "editor.rr.cats.none": "Nessuna",
+ "editor.rr.sys.too_big_cats": "Quanto selezionato supera la capacità della radio: entrano i primi siti e gruppi e il resto resta fuori. Deseleziona le categorie (contee, enti) che non ti servono finché l'avviso non scompare.",
+ "editor.rr.sys.phase2": "Fase II: questa radio non decodifica la voce di Fase II (TDMA), quindi i {n} gruppi TDMA vengono esclusi. Quelli di Fase 1 (FDMA) vengono importati e si possono ascoltare.",
+ "editor.err.bcast": "{mhz} MHz è radio FM commerciale: ascoltala con la radio FM della radio (Menu > Radio FM), non su un canale.",
+ "editor.bcast_removed": "Sono stati rimossi {n} canali di radio FM commerciale: le stazioni ora si ascoltano con la radio FM della radio (Menu > Radio FM). Scrivi il codeplug per toglierli dalla radio."
 }

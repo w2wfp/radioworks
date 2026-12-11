@@ -26,7 +26,7 @@ plan for a native format. Nothing in section 4 is built yet.
 | Record | Read | Edit |
 |---|---|---|
 | channel 1..1024 (`channel_t`) | `codeplug_channel` | `codeplug_set_channel`, `codeplug_delete_channel`, `codeplug_free_channel` |
-| zone 0..67 (`zone_t`, up to 80 channels) | `codeplug_zone`, `codeplug_zone_count`, `codeplug_zones_stored` | `codeplug_set_zone`, `codeplug_delete_zone` |
+| zone 0..67 (`zone_t`, up to 100 channels) | `codeplug_zone`, `codeplug_zone_count`, `codeplug_zones_stored` | `codeplug_set_zone`, `codeplug_delete_zone` |
 | contact 1..1024 (`contact_t`) | `codeplug_contact`, `codeplug_contact_find` | `codeplug_set_contact`, `codeplug_delete_contact` |
 | RX group list 1..76 (`listen_list_t`) | `codeplug_listen_list` | `codeplug_set_listen_list`, `codeplug_delete_listen_list` |
 | radio name, own DMR ID, hang times | `codeplug_radio_name`, `codeplug_dmr_id`, `codeplug_dmr_settings` | `codeplug_set_radio_name`, `codeplug_set_dmr_id` |
@@ -88,7 +88,7 @@ Rules:
 - **A free channel slot.** `codeplug_set_channel` on a channel number that isn't in use starts from a blank record,
   not from the bytes in the slot. Only an existing channel keeps the bytes the model doesn't own.
 - **Zones.** With no zone stored there is one virtual zone, "All channels". The first `codeplug_set_zone(0, ...)`
-  replaces it with a stored zone table, using the 80-channel zone layout.
+  replaces it with a stored zone table, using the 80-channel zone layout plus its 20-channel extension.
 - **Validation.** A channel number out of range or a malformed frequency (0, 1 GHz or more), a zone naming a
   channel that isn't stored, or a list naming a contact index out of range is refused. The caller gets `false` and
   nothing is written. Band limits are checked when the radio tunes, not at storage.

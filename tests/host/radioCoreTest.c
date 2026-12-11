@@ -611,8 +611,20 @@ static int16_t kv_cmode = -1;	// W2WFP: byte 0 of the contacts' modes (w2wfp.md 
 static int16_t kv_csys3 = -1;	// W2WFP: contact 3's trunked system (w2wfp.md 28), -1 the key absent
 static int16_t kv_tsauto_len = -1;	// W2WFP Auto timeslot (w2wfp.md 39): the key's bytes, -1 absent
 static uint8_t kv_tsauto[8];
+static int16_t kv_pmap_len = -1;	// W2WFP: CODEPLUG_KEY_W2_PAGER_CH, a channel's pager (paging.md 3.1); -1 absent
+static uint8_t kv_pmap[8];
 int codeplug_kv_get_at(uint16_t key, uint16_t offset, void *buf, uint16_t max)
 {
+	if (key == CODEPLUG_KEY_W2_PAGER_CH) {
+		if (kv_pmap_len < 0) {
+			return -1;
+		}
+		if (offset >= (uint16_t)kv_pmap_len || max == 0) {
+			return 0;
+		}
+		*(uint8_t *)buf = kv_pmap[offset];
+		return kv_pmap_len - offset;	// the value's length from the offset, as codeplug_kv_get_at answers
+	}
 	if (key == CODEPLUG_KEY_W2_TS_AUTO) {
 		if (kv_tsauto_len < 0) {
 			return -1;
@@ -2064,6 +2076,56 @@ static void dmr_start(bool codec)
 	start();
 	req(RREQ_ZONE_POS, 3);		// channel 4: DMR, CC 2, TS 1, talk target TG 201, listen list 1
 	run(50);
+}
+
+// W2WFP (w2wfp.md 9): a channel's Group ID scan hears every group, on any color code and either slot, without the
+// monitor key: the channel is a digital monitor channel while it is tuned, and only while it is tuned
+static void test_dmr_group_scan(void)
+{
+	const radio_dmr_view_t *d = &sm.view.dmr;
+	dmr_start(false);
+	burst_ts = 1;
+	// As programmed: a talkgroup that is neither the channel's own nor in its list is not heard
+	hear_call(true, 777, 9991234, 2, 1, false);
+	CHECK(d->state != RDMR_RX);
+	burst_lc((uint8_t[9]){ 0 }, 2, true);
+	run(4000);
+
+	// Group ID scan on: the same call plays, and so does another color code on the other slot
+	uint8_t lc[9];
+	chans[4].group_scan = true;
+	req(RREQ_ZONE_POS, 0);
+	run(50);
+	req(RREQ_ZONE_POS, 3);
+	run(50);
+	CHECK(d->hear_all && !d->hear_all_latch);	// the channel's own, not a latched monitor key
+	hear_call(true, 777, 9991234, 2, 1, false);
+	CHECK(d->state == RDMR_RX && d->call.dst == 777 && d->call.src == 9991234);
+	mk_lc(lc, true, 777, 9991234);
+	burst_lc(lc, 2, true);
+	run(600);
+	CHECK(d->state != RDMR_RX);
+	burst_ts = 2;
+	hear_call(true, 888, 9991234, 5, 1, false);
+	CHECK(d->state == RDMR_RX && d->call.dst == 888);
+	mk_lc(lc, true, 888, 9991234);
+	burst_lc(lc, 5, true);
+	run(600);
+	CHECK(d->state != RDMR_RX);
+
+	// Off again: the channel hears its own groups only
+	chans[4].group_scan = false;
+	req(RREQ_ZONE_POS, 0);
+	run(50);
+	req(RREQ_ZONE_POS, 3);
+	run(50);
+	CHECK(!d->hear_all);
+	burst_ts = 0;
+	hear_call(true, 777, 9991234, 2, 1, false);
+	CHECK(d->state != RDMR_RX);
+	mk_lc(lc, true, 777, 9991234);
+	burst_lc(lc, 2, true);
+	run(600);
 }
 
 // W2WFP Auto timeslot (docs/spec/w2wfp.md 39): an Auto channel plays its talkgroups on either slot of the repeater,
@@ -5998,6 +6060,57 @@ static void test_w2_style_keys(void)
 }
 #endif
 
+// The start never tunes outside the board's bands, and a safe start saves its escape at once (review 2.0.1 findings
+// 1, 4: an FM broadcast station saved as the channel locked radios up at every start)
+static void test_boot_guard(void)
+{
+	setup_codeplug();
+	add(3, "Bcast", 98100000, RADIO_MODE_FM, true, CODEPLUG_POWER_DEFAULT);	// zone Local, position 2: no band holds it
+	start();
+	settings_t *st = settings_begin();
+	st->vfo = 0;
+	st->zone_index = 0;
+	st->zone_pos = 2;
+	st->channel = 3;
+	settings_end(now);
+	boot();
+	CHECK(sm.view.vfo && sm.view.ch.rx_hz != 98100000u && hw.rx_hz != 98100000u);	// the VFO, in a band
+	st = settings_begin();
+	bool saved = st->vfo != 0;
+	settings_end(now);
+	CHECK(saved);				// saved at once: the next start doesn't go back to the station
+	boot();
+	CHECK(sm.view.vfo && hw.rx_hz != 98100000u);
+
+	// A safe start (a crash in a row, or the key held at power-on): the build's VFO, saved with no request made
+	st = settings_begin();
+	st->vfo = 0;
+	st->zone_index = 0;
+	st->zone_pos = 1;
+	st->channel = 2;			// Weather, in a band: the crash isn't about bands
+	settings_end(now);
+	boot();
+	CHECK(!sm.view.vfo && sm.view.channel_number == 2);
+	radio_sm_boot_safe(true);
+	boot();
+	radio_sm_boot_safe(false);
+	CHECK(sm.view.vfo && sm.safe_start);
+	st = settings_begin();
+	saved = st->vfo != 0;
+	settings_end(now);
+	CHECK(saved);
+	boot();					// the next start is a normal one, on the saved escape
+	CHECK(sm.view.vfo && !sm.safe_start);
+
+	// The key: the board's last side key (bit 2 here) held at power-on; not the first, not with PTT
+	CHECK(radio_boot_key_safe(1u << 2));
+	CHECK(radio_boot_key_safe((1u << 2) | (1u << 0)));
+	CHECK(!radio_boot_key_safe(1u << 1));
+	CHECK(!radio_boot_key_safe(0));
+	settings_defaults(settings_begin());
+	settings_end(now);
+}
+
 static void test_side_keys(void)
 {
 	memset(cp_quick, 0, sizeof(cp_quick));
@@ -6582,7 +6695,7 @@ static void test_factory_reset(void)
 	CHECK(settings_flush());
 	n_ev = 0;
 	CHECK(ui_svc_factory_reset());
-	sim_flash_cut_after(448);	// the settings records (page 1: 188 + 4 bytes, page 0: 252 + 4, rounded up as the sizes are) go in, the native erase fails
+	sim_flash_cut_after(452);	// the settings records (page 1: 188 + 4 bytes, page 0: 256 + 4, rounded up as the sizes are) go in, the native erase fails
 	storage_job_poll();
 	sim_flash_power_on();
 	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "native") != NULL);
@@ -8380,6 +8493,7 @@ static void test_p25_trunk(void)
 // W2WFP (w2wfp.md 26): talk groups beyond the channel's own on a trunked channel. Its RX group list's are followed;
 // Scan adds the talk groups of the zone's channels of the same system, the radio holding the control channel
 static const char *p25t_title;	// W2WFP (w2wfp.md 32): when set, the heard group's scan channel the view names
+static int p25t_pager = -1;	// paging.md 2.4: when set, the channel whose pagers listen to the call
 
 static void p25t_call(uint16_t tg, bool want_followed)
 {
@@ -8394,6 +8508,11 @@ static void p25t_call(uint16_t tg, bool want_followed)
 		CHECK(hw.rx_hz == TS_VOICE && v->trunk == RADIO_P25_TRUNK_VOICE && v->dst == tg);
 		if (p25t_title != NULL)
 			CHECK(sm.view.air_dst_id == tg && strcmp(sm.view.air_dst_chan, p25t_title) == 0);
+		if (p25t_pager >= 0) {
+			uint16_t pch = 0xFFFF;
+			radio_sm_pager_loaded(&pch, NULL);
+			CHECK(pch == (uint16_t)p25t_pager);
+		}
 	} else {
 		CHECK(hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL);
 	}
@@ -8433,17 +8552,32 @@ static void test_p25_trunk_scan(void)
 	run(1500);
 	CHECK(radio_p25_trunked() && sm.view.p25.trunk == RADIO_P25_TRUNK_CONTROL);
 
+	// paging.md 2.4: channel 3 pages with pager 1, channel 5 (talk group 9) with pager 2. A call's audio is decoded
+	// with the pagers of the channel on its talk group, never with the channel the radio sits on
+	static const uint8_t pmap[8] = { 0, 0, 1, 0, 2, 0, 0, 0 };
+	memcpy(kv_pmap, pmap, sizeof pmap);
+	kv_pmap_len = sizeof pmap;
+	kv_serial++;
+	run(100);
+	uint16_t pch = 0;
+	radio_sm_pager_loaded(&pch, NULL);
+	CHECK(pch == 3);
+	p25t_pager = 3;
 	// Not scanning: talk group 9 (another channel's) isn't followed, the channel's own is
 	p25t_call(9, false);
 	p25t_call(201, true);
+	radio_sm_pager_loaded(&pch, NULL);
+	CHECK(pch == 3);		// between calls, the channel's own
 	// Scan: the radio stays on the control channel and follows talk group 9 too
 	req(RREQ_SCAN, RSCAN_ZONE);
 	CHECK(sm.tscan && sm.view.scan == SCAN_ZONE && sm.view.scan_phase == SCAN_PH_HOLD && hw.rx_hz == TS_CC1);
 	run(200);
 	CHECK(sm.tscan && sm.view.channel_number == 3);
 	p25t_title = "P25T TG9";	// W2WFP (w2wfp.md 32): titled as the scan's channel of the group heard
+	p25t_pager = 5;			// ... and paged with that channel's pager, not channel 3's
 	p25t_call(9, true);
 	p25t_title = "";		// ... the channel the scan runs on: its own title
+	p25t_pager = 3;
 	p25t_call(201, true);
 	p25t_title = NULL;
 	p25t_call(300, false);		// a talk group no channel of the zone has
@@ -8462,8 +8596,12 @@ static void test_p25_trunk_scan(void)
 	chans[3].listen_list = 1;
 	req(RREQ_ZONE_POS, 2);
 	run(1500);
+	p25t_pager = 5;			// ... its audio is channel 5's to page on
 	p25t_call(9, true);
+	p25t_pager = -1;
 	chans[3].listen_list = 0;
+	kv_pmap_len = -1;
+	kv_serial++;
 	req(RREQ_ZONE_POS, 0);
 	far_stop();
 	site.on = false;
@@ -12052,6 +12190,7 @@ int main(void)
 	test_tone_lists();
 	test_dmr_rx();
 	test_dmr_ts_auto();
+	test_dmr_group_scan();
 	test_dmr_rssi_hold();
 	test_fm_rssi_raw();
 	test_dmr_tx();
@@ -12126,6 +12265,7 @@ int main(void)
 	test_ui_settings();
 	test_soft_volume();
 	test_side_keys();
+	test_boot_guard();
 #if CONFIG_W2_STYLES
 	test_w2_style_keys();
 #endif

@@ -12,12 +12,12 @@ You do not need to know how firmware works. If you can program a repeater into a
 
 1. [Getting started](01-getting-started.md): install the program, put RadioWorks on your radio, and make a backup.
 2. [How the programming software is laid out](02-codeplug-basics.md): systems, channels, zones and contacts, and why
-   they are set up like a Kenwood.
+   they are set up the way commercial radios are.
 3. Pick your mode and follow its page:
    - [FM](03-fm.md): analog repeaters and simplex
    - [DMR](04-dmr.md): talkgroups, and the part most people get wrong: **who you hear**
    - [P25](05-p25.md): conventional channels and trunked systems
-   - [NXDN](06-nxdn.md): Kenwood radios and repeaters
+   - [NXDN](06-nxdn.md): NXDN radios and repeaters
 
 ## Using the radio
 

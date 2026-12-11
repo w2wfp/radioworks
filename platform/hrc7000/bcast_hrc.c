@@ -59,6 +59,61 @@ static const rda5807m_hal_cfg_t hal_cfg = {
 	.start_khz = 100000,
 };
 
+// --- The bench probe: its own pins, so it never disturbs a configured tuner's ---
+static uint8_t p_sda, p_scl;
+
+static void p_scl_set(bool high) { hrc_pin_out(p_scl, high); }
+static void p_sda_set(bool high)
+{
+	if (high) {
+		hrc_pin_in(p_sda);
+	} else {
+		hrc_pin_out(p_sda, false);
+	}
+}
+static bool p_sda_in(void) { return hrc_pin_read(p_sda); }
+
+static const i2c_gpio_t probe_bus = {
+	.scl = p_scl_set, .sda = p_sda_set, .sda_in = p_sda_in, .delay_us = hal_delay_us, .half_us = 5,
+};
+
+void hrc_bcast_release(uint8_t sda_pin, uint8_t scl_pin)
+{
+	hrc_pin_in(sda_pin);
+	hrc_pin_in(scl_pin);
+}
+
+uint8_t hrc_bcast_probe(uint8_t sda_pin, uint8_t scl_pin, uint16_t *id)
+{
+	p_sda = sda_pin;
+	p_scl = scl_pin;
+	*id = 0;
+	hrc_pin_in(sda_pin);
+	hrc_pin_out(scl_pin, true);
+	hal_delay_us(20);
+	uint8_t r;
+	if (!hrc_pin_read(sda_pin)) {
+		i2c_gpio_recover(&probe_bus);	// a slave left mid-byte lets go after nine clocks
+		hal_delay_us(20);
+	}
+	if (!hrc_pin_read(sda_pin)) {
+		r = HRC_BCAST_PROBE_SDA_LOW;
+	} else {
+		uint8_t reg = RDA5807M_REG_CHIPID, v[2] = { 0, 0 };
+		if (i2c_gpio_write_read(&probe_bus, RDA5807M_I2C_ADDR, &reg, 1, v, sizeof v)) {
+			*id = (uint16_t)((uint16_t)v[0] << 8 | v[1]);
+			r = v[0] == RDA5807M_CHIP_ID ? HRC_BCAST_PROBE_FOUND : HRC_BCAST_PROBE_OTHER;
+		} else {
+			uint8_t none = 0;
+			// The sequential address: a write of no bytes is the address alone (the tuner's state is not changed)
+			r = i2c_gpio_write(&probe_bus, RDA5807M_I2C_ADDR - 1u, &none, 0) ? HRC_BCAST_PROBE_SEQ_ONLY :
+				HRC_BCAST_PROBE_NO_ACK;
+		}
+	}
+	hrc_bcast_release(sda_pin, scl_pin);
+	return r;
+}
+
 void hrc_bcast_init(const hrc_bcast_cfg_t *cfg)
 {
 	wiring = cfg;

@@ -173,6 +173,12 @@ export function standIn(m, c) {
 	if (mod && mod.ownFreqs === false && c.system && typeof c.system === "object") {
 		const ctl = c.system.entries.find((e) => e.cls === 0 && e.control && e.rxHz);
 		if (ctl) Object.assign(out, { rxHz: ctl.rxHz, txHz: ctl.txHz || ctl.rxHz });
+		// a kind whose system has no control channel (Capacity Plus: the rest channel moves) names the frequency a
+		// record can stand on itself (mode_cp.js)
+		else if (mod.standInHz) {
+			const hz = mod.standInHz(c.system);
+			if (hz) Object.assign(out, { rxHz: hz, txHz: hz });
+		}
 	}
 	return out;
 }
@@ -306,6 +312,9 @@ export function modeEntries(m, entries, baseNames = () => new Map(), sizing = fa
 			}
 			continue;
 		}
+		// a type whose block holds what its channels say (Capacity Plus's talk groups: mode_cp.js) fills it in here,
+		// so the record and the channels never disagree
+		typeRow(s.type)?.module.syncFields?.(s, m);
 		set(key, encodeSystem(s, prev));
 		const skey = MODE_KEY.secret + n, sp = getValue(out, skey);
 		const sec = typeRow(s.type)?.module.secret;
@@ -405,7 +414,7 @@ export function encodeModes(m, b, baseNames) {
 }
 
 // The octets the area's entries would take with the model written (the general settings' keys too), and the most it
-// holds
+// holds with its continuation
 export function modeAreaUse(m, b, baseNames, extra = null) {
 	const area = decodeArea(b);
 	const entries = area.state === "valid" ? dedupe(area.entries) : [];
@@ -413,7 +422,7 @@ export function modeAreaUse(m, b, baseNames, extra = null) {
 	for (const row of KEYS) if (m.general?.[row.name] != null && !getValue(out, row.key)) out = [...out, { key: row.key, value: new Uint8Array(row.size) }];
 	if (extra) out = extra(out);	// the keys another family writes: the scan lists (w2wfp.md 18) count here too
 	const hdr = area.state === "valid" ? b[KV_ADDR + 5] : KV_HDR;
-	return { used: out.reduce((n, e) => n + 4 + e.value.length, 0), max: KV_SIZE - hdr };
+	return { used: out.reduce((n, e) => n + 4 + e.value.length, 0), max: KV_SIZE - hdr + KV_SIZE - KV_HDR };	// the area and its continuation (2.4)
 }
 
 // --- Editing ---

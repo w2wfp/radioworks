@@ -355,6 +355,11 @@ bool dmr_call_data_busy(void);
 // it further (control channel CSBKs aren't calls or data for the data service). NULL = no tap
 typedef bool (*dmr_rx_tap_fn)(const dmr_burst_t *b, uint32_t now_ms, void *ctx);
 void dmr_call_set_rx_tap(dmr_rx_tap_fn fn, void *ctx);
+// The RX log (CONFIG_DMR_RX_LOG, debuglink_dmrlog.c): every burst but voice and idle as the modem gave it, any color
+// code, either slot, before any filter, never while we transmit, from dmr_call_poll(). Only looks: the burst goes on as
+// always. NULL = none
+typedef void (*dmr_rx_log_fn)(const dmr_burst_t *b, uint32_t now_ms);
+void dmr_call_set_rx_log(dmr_rx_log_fn fn);
 // Slot boundaries the modem has reported since the stack started (DMR_EV_SLOT_TICK), and the slot of the last one
 // (1, 2, 0 unknown). A trunked system paces its slot work by them
 uint32_t dmr_call_ticks(int8_t *ts);

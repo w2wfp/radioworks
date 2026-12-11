@@ -26,10 +26,14 @@ static const band_t bands[] = {
 	{ 136000000, 174000000, true },
 	{ 400000000, 480000000, true },
 #if CONFIG_AM_RX
-	{ 108000000, 136000000, false },	// the air band, AM receive only (docs/spec/airband-and-broadcast.md 3)
+	// the air band, AM receive only. To 137 MHz, the band's own top and RADIO_AM_HI_HZ: it overlaps the VHF transmit
+	// band's 136 MHz start, and the core refuses to transmit in it (radio_am_tx_refused)
+	{ 108000000, 137000000, false },	// the air band, AM receive only (docs/spec/airband-and-broadcast.md 3)
 #endif
 #if CONFIG_BCAST_FM
-	{ 65000000, 108000000, false },		// the broadcast band, on the RDA5807M (airband-and-broadcast.md 4)
+	// Receive only, on the broadcast receiver (board.bcast below). Only the FM radio screen tunes it: the core refuses
+	// it to channels and the VFO (W2WFP 1.9.12, w2wfp.md 47)
+	{ 65000000, 108000000, false },		// the broadcast band (airband-and-broadcast.md 4)
 #endif
 #if CONFIG_RX_EXT
 	// Receive only past the rated bands, while the user turns it on: the FD6818 band table (hardware-dm32.md 8.3). Keep these last
@@ -117,6 +121,9 @@ const board_t board = {
 #if CONFIG_DIAG
 	.diag_line = dm32_diag_line,
 	.diag_reset = dm32_diag_reset,
+#if CONFIG_BCAST_FM
+	.diag_key = dm32_diag_key,
+#endif
 #endif
 #if CONFIG_DEBUGLINK
 	.view_line = dm32_view_line,
@@ -146,6 +153,9 @@ const board_t board = {
 	.chip_reg = dm32_chip_reg,
 	.hw_line = hw_line,
 #if CONFIG_BCAST_FM
+	// The RDA5807M on PTA25 (SDA) / PTA26 (SCL), found there on the bench (bring-up 11.1, W2WFP 1.9.15): it answered
+	// 0x5804, tuned and seeked, and played through dm32_bcast_audio. The FM radio screen plays on it; a safe start
+	// (radio_sm.c bcast_tune) leaves it off, so a radio that kept restarting on it starts on the channel receiver
 	.bcast = &rda5807m_hal,
 #endif
 };
@@ -267,8 +277,7 @@ static const hrc_gps_cfg_t gps_cfg = {
 #endif
 
 #if CONFIG_BCAST_FM
-// The RDA5807M on PTA25 / PTA26 (hardware-dm32.md 8.7): no enable line is known; its audio is assumed to reach the
-// amplifier as on the other FD6818 radio (bring-up B4)
+// The RDA5807M (hardware-dm32.md 8.7): no enable line; its audio reaches the speaker amplifier through AMP_BCAST
 static const hrc_bcast_cfg_t bcast_cfg = {
 	.sda_pin = PIN_BCAST_SDA, .scl_pin = PIN_BCAST_SCL,
 	.enable_pin = HRC_BCAST_NO_PIN,
@@ -287,6 +296,6 @@ void board_init(void)
 	hrc_gps_init(&gps_cfg);
 #endif
 #if CONFIG_BCAST_FM
-	hrc_bcast_init(&bcast_cfg);
+	hrc_bcast_init(&bcast_cfg);	// the pins and the driver only: the chip stays off until the FM radio opens
 #endif
 }

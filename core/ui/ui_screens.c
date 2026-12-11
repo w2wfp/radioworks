@@ -1080,6 +1080,77 @@ static bool draw_w2_logo(const char *board_name, const char *version, const char
 }
 #endif
 
+// A line cut at its end until it fits w - 2, then centered at y
+static void crash_line(const font_t *f, int y, char *line, uint16_t color)
+{
+	int w = gfx_width();
+	size_t n = strlen(line);
+	while (n > 0 && gfx_text_width(f, line) > w - 2)
+		line[--n] = 0;
+	gfx_text(f, (w - gfx_text_width(f, line)) / 2, y, line, color);
+}
+
+void ui_draw_splash_crash(const char *board_name, const char *version, const char *what, uint8_t count)
+{
+	// Its own screen, not a note over the start screen: the owner's lines and the mark would sit under it on a small
+	// display. The product, the restart and its count, the summary in up to two lines, board and version at the foot
+	int w = gfx_width(), h = gfx_height();
+	const ui_layout_t *L = &ui_layout;
+	gfx_clear(ui_col.bg);
+	const char *word = W2_PRODUCT_SHORT;
+	const font_t *wf = gfx_text_width(L->medium, word) <= w - 4 && h >= 100 ? L->medium : L->small;
+	const font_t *bf = h >= 100 ? L->small : L->tiny;
+	char line[48];
+	sbuf_t b;
+	sb_init(&b, line, sizeof line);
+	sb_str(&b, TR(SPLASH_BODY_CRASHED, "Restarted after a crash"));
+	if (count > 1) {
+		sb_str(&b, " x");
+		sb_u32(&b, count, 1);
+	}
+	char head[48];
+	str_copy(head, sizeof head, line);
+	if (gfx_text_width(bf, head) > w - 2 && count > 1) {
+		// too wide with its count: the count on the summary's line instead of cut off
+		sb_init(&b, head, sizeof head);
+		sb_str(&b, TR(SPLASH_BODY_CRASHED, "Restarted after a crash"));
+	}
+	// The summary in two: split at the space nearest the middle when the whole doesn't fit
+	char s1[48], s2[48];
+	str_copy(s1, sizeof s1, what);
+	s2[0] = 0;
+	if (gfx_text_width(L->tiny, s1) > w - 2) {
+		size_t n = strlen(s1), cut = 0;
+		for (size_t k = 1; k < n; k++)
+			if (s1[k] == ' ' && (cut == 0 || (k > n / 2 ? k - n / 2 : n / 2 - k) < (cut > n / 2 ? cut - n / 2 : n / 2 - cut)))
+				cut = k;
+		if (cut != 0) {
+			str_copy(s2, sizeof s2, s1 + cut + 1);
+			s1[cut] = 0;
+		}
+	}
+	char foot[48];
+	sb_init(&b, foot, sizeof foot);
+	sb_str(&b, board_name);
+	sb_str(&b, " ");
+	sb_str(&b, version);
+	int gap = h >= 200 ? 8 : h >= 100 ? 4 : 1;
+	int stack = wf->h + gap + bf->h + gap + L->tiny->h * (s2[0] != 0 ? 2 : 1);
+	int foot_y = h - L->tiny->h;
+	int y = (foot_y - stack) / 2;
+	if (y < 0)
+		y = 0;
+	gfx_text(wf, (w - gfx_text_width(wf, word)) / 2, y, word, ui_col.fg);
+	y += wf->h + gap;
+	crash_line(bf, y, head, ui_col.warn);
+	y += bf->h + gap;
+	crash_line(L->tiny, y, s1, ui_col.fg);
+	y += L->tiny->h;
+	if (s2[0] != 0)
+		crash_line(L->tiny, y, s2, ui_col.fg);
+	crash_line(L->tiny, foot_y, foot, ui_col.dim);
+}
+
 void ui_draw_splash(const char *board_name, const char *version, const char *line1, const char *line2)
 {
 	int w = gfx_width(), h = gfx_height();
@@ -1303,6 +1374,49 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
 		gfx_text(L->medium, x, base - L->medium->ascent, GLYPH_DOT, ui_col.warn);
 }
 
+#if CONFIG_P25_TRUNK
+// A trunked P25 channel's state on Home (the follower on): its words into b; 1 plain, 2 dim, 3 a problem. Standard's
+// talk line and the W2 styles' note (ui_w2_facts) say the same
+static uint8_t p25t_state(const radio_view_t *v, sbuf_t *b)
+{
+	uint8_t lvl = 1;
+	// What the follower does, and with the transmit side on, how far it is from talking: registering, the talk
+	// group once PTT can ask for it, a request's state
+	bool txs = (v->p25.flags & RADIO_P25_TRUNK_TX) != 0;
+	if (v->p25.trunk == RADIO_P25_TRUNK_HUNT) {
+		sb_str(b, TR(HOME_STATE_P25T_HUNT, "Finding system"));
+		lvl = 2;
+	} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treq == P25_REQ_WAIT) {
+		sb_str(b, TR(HOME_STATE_P25T_WAIT, "Wait"));
+	} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treq == P25_REQ_QUEUED) {
+		sb_str(b, TR(HOME_STATE_P25T_QUEUED, "Queued"));
+	} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treq == P25_REQ_DENIED) {
+		sb_str(b, TR(HOME_STATE_P25T_DENIED, "Denied"));
+		lvl = 3;
+	} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treg == P25_REG_DENIED) {
+		sb_str(b, TR(HOME_STATE_P25T_REG_DENIED, "Reg. denied"));
+		lvl = 3;
+	} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treg != P25_REG_READY &&
+		   v->p25.treg != P25_REG_OFF && v->p25.treg != P25_REG_NO_TX) {
+		sb_str(b, TR(HOME_STATE_P25T_REG, "Registering"));
+		lvl = 2;
+	} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treg != P25_REG_NO_TX) {
+		sb_str(b, "TG ");
+		sb_u32(b, v->p25.talk, 1);
+	} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL) {
+		sb_str(b, TR(HOME_STATE_P25T_CONTROL, "Control channel"));
+	} else if (v->p25.treq == P25_REQ_TALK) {
+		sb_str(b, "TG ");
+		sb_u32(b, v->p25.talk, 1);
+	} else {
+		sb_str(b, TR(HOME_STATE_P25T_FOLLOW, "Following"));
+		sb_str(b, (v->p25.flags & RADIO_P25_UNIT) != 0 ? " ID " : " TG ");
+		sb_u32(b, v->p25.dst, 1);
+	}
+	return lvl;
+}
+#endif
+
 static void draw_talk(const radio_view_t *v, bool label_first)
 {
 #if CONFIG_DMR
@@ -1325,39 +1439,8 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 #if CONFIG_P25_TRUNK
 	} else if (v->ch.mode == RADIO_MODE_P25 && v->ch.kind == CODEPLUG_KIND_P25_TRUNK &&
 		   v->p25.trunk != RADIO_P25_TRUNK_OFF) {
-		// What the follower does, and with the transmit side on, how far it is from talking: registering, the
-		// talk group once PTT can ask for it, a request's state
-		bool txs = (v->p25.flags & RADIO_P25_TRUNK_TX) != 0;
-		if (v->p25.trunk == RADIO_P25_TRUNK_HUNT) {
-			sb_str(&b, TR(HOME_STATE_P25T_HUNT, "Finding system"));
-			c = ui_col.dim;
-		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treq == P25_REQ_WAIT) {
-			sb_str(&b, TR(HOME_STATE_P25T_WAIT, "Wait"));
-		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treq == P25_REQ_QUEUED) {
-			sb_str(&b, TR(HOME_STATE_P25T_QUEUED, "Queued"));
-		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treq == P25_REQ_DENIED) {
-			sb_str(&b, TR(HOME_STATE_P25T_DENIED, "Denied"));
-			c = ui_col.warn;
-		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treg == P25_REG_DENIED) {
-			sb_str(&b, TR(HOME_STATE_P25T_REG_DENIED, "Reg. denied"));
-			c = ui_col.warn;
-		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treg != P25_REG_READY &&
-			   v->p25.treg != P25_REG_OFF && v->p25.treg != P25_REG_NO_TX) {
-			sb_str(&b, TR(HOME_STATE_P25T_REG, "Registering"));
-			c = ui_col.dim;
-		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treg != P25_REG_NO_TX) {
-			sb_str(&b, "TG ");
-			sb_u32(&b, v->p25.talk, 1);
-		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL) {
-			sb_str(&b, TR(HOME_STATE_P25T_CONTROL, "Control channel"));
-		} else if (v->p25.treq == P25_REQ_TALK) {
-			sb_str(&b, "TG ");
-			sb_u32(&b, v->p25.talk, 1);
-		} else {
-			sb_str(&b, TR(HOME_STATE_P25T_FOLLOW, "Following"));
-			sb_str(&b, (v->p25.flags & RADIO_P25_UNIT) != 0 ? " ID " : " TG ");
-			sb_u32(&b, v->p25.dst, 1);
-		}
+		uint8_t lvl = p25t_state(v, &b);
+		c = lvl == 2 ? ui_col.dim : lvl == 3 ? ui_col.warn : ui_col.fg;
 #endif
 	} else if (v->ch.rx_only) {
 		sb_str(&b, TR(WORD_RX_ONLY, "RX only"));
@@ -4033,6 +4116,50 @@ void ui_draw_emergency(const radio_view_t *v, const ui_state_t *s, uint32_t id, 
 	ui_draw_hint(s->toast != NULL ? s->toast : TR(EMERG_HINT, "OK acknowledge  Back hide"), s->toast != NULL);
 }
 
+// W2WFP (docs/spec/paging.md 5): the page heard. Red and white, alternating every 400 ms, the colors fixed rather than
+// the theme's; on a one bit panel the whole screen inverts instead, and the words say what it is either way
+void ui_draw_pager(const radio_view_t *v, const ui_state_t *s, const char *name, uint16_t a_hz, uint16_t b_hz,
+		   uint32_t left_ms)
+{
+	const ui_layout_t *L = &ui_layout;
+	int w = gfx_width(), h = gfx_height();
+	bool red = ((s->now_ms / 400u) & 1u) == 0u;
+	color_t bg, fg;
+	if (gfx_bpp() == 1) {
+		bg = red ? ui_col.fg : ui_col.bg;
+		fg = red ? ui_col.bg : ui_col.fg;
+	} else {
+		bg = red ? RGB565(0xC8, 0x00, 0x00) : RGB565(0xFF, 0xFF, 0xFF);
+		fg = red ? RGB565(0xFF, 0xFF, 0xFF) : RGB565(0x00, 0x00, 0x00);
+	}
+	gfx_clear(bg);
+	char buf[40], fit[48];
+	sbuf_t b;
+	const char *word = TR(PAGER_WORD, "PAGE");
+	const font_t *big = gfx_text_width(L->large, word) <= w ? L->large : L->medium;
+	int y = (h - (big->h + L->medium->h)) / 3;
+	if (y < 0) {
+		y = 0;
+	}
+	gfx_text(big, (w - gfx_text_width(big, word)) / 2, y, word, fg);
+	y += big->h + 2;
+	sb_init(&b, buf, sizeof buf);
+	if (name != NULL && name[0]) {
+		sb_str(&b, name);
+	} else {
+		sb_str(&b, TR(PAGER_NO_NAME, "Page heard"));
+	}
+	gfx_text_fit(L->medium, buf, w, fit, sizeof fit);
+	gfx_text(L->medium, (w - gfx_text_width(L->medium, fit)) / 2, y, fit, fg);
+	// The tones that opened it and the seconds left are not on the screen: which pair a pager opened on is the
+	// system's business and not the operator's, and a countdown pulls the eye off the words that say what this is
+	ui_draw_hint(s->toast != NULL ? s->toast : TR(PAGER_HINT, "OK or Back ends it"), s->toast != NULL);
+	(void)v;
+	(void)a_hz;
+	(void)b_hz;
+	(void)left_ms;
+}
+
 // The volume step as RADIO_VOLUME_MAX segments in w px, filled up to step: the volume screen and the knob's bar
 static void volume_segments(int x, int y, int w, int h, int step)
 {
@@ -4538,6 +4665,27 @@ static void w2_who(char *out, size_t len, const char *name, uint32_t id)
 	}
 }
 
+#if CONFIG_MDC
+// W2WFP (mdc1200.md 6): an MDC-1200 unit in the four hexadecimal digits the CPS takes and shows, as a Motorola console
+// or a Kenwood shows it: a Kenwood's ID 2216 is 0x2216 on the air and reads as 2216 here, not as its decimal 8726
+static void mdc_who(char *out, size_t len, const char *name, uint16_t id)
+{
+	static const char hex[] = "0123456789ABCDEF";
+	sbuf_t b;
+	sb_init(&b, out, len);
+	if (name != NULL && name[0] != '\0') {
+		sb_str(&b, name);
+	} else if (id != 0) {
+		char digits[5];
+		for (int i = 0; i < 4; i++)
+			digits[i] = hex[(id >> (12 - 4 * i)) & 0x0Fu];
+		digits[4] = '\0';
+		sb_str(&b, "ID ");
+		sb_str(&b, digits);
+	}
+}
+#endif
+
 void ui_w2_facts(const radio_view_t *v, const ui_state_t *s, ui_w2_facts_t *f)
 {
 	sbuf_t b;
@@ -4605,8 +4753,12 @@ void ui_w2_facts(const radio_view_t *v, const ui_state_t *s, ui_w2_facts_t *f)
 	// A call heard: who, and to what
 	uint32_t src = 0, dst = 0;
 	bool group = true;
+	bool mdc = false;		// the caller keyed an MDC-1200 burst
 	const char *dst_name = "";
-	char name[sizeof f->who] = "";	// a talker alias longer than the line is cut anyway (RADIO_ALIAS_MAX is DMR's)
+	// A talker alias longer than the line is cut anyway (RADIO_ALIAS_MAX is DMR's). Static: the UI task's alone, and
+	// its stack has no room left (the facts are built under the menus' strip too)
+	static char name[sizeof f->who];
+	name[0] = '\0';
 #if CONFIG_DMR
 	if (v->ch.mode == RADIO_MODE_DMR && v->dmr.active && v->state == RS_RX &&
 	    (v->dmr.state == RDMR_RX || v->dmr.state == RDMR_RX_OTHER)) {
@@ -4618,6 +4770,11 @@ void ui_w2_facts(const radio_view_t *v, const ui_state_t *s, ui_w2_facts_t *f)
 		f->emergency = v->dmr.call.emergency;
 		sb_init(&b, name, sizeof name);
 		sb_str(&b, v->dmr.alias[0] ? v->dmr.alias : v->dmr.call.src_name);
+		if (v->dmr.state == RDMR_RX_OTHER) {	// heard, not played: say why, as Standard does
+			f->note = v->dmr.call.encrypted ? TR(CALL_WHY_ENCRYPTED, "Encrypted: not played") :
+				TR(CALL_WHY_OTHER_TG, "Other TG: not played");
+			f->note_warn = true;
+		}
 	}
 	if (v->ch.mode == RADIO_MODE_DMR && v->dmr.last_ms != 0)
 		w2_who(f->last, sizeof f->last, v->dmr.last.src_name, v->dmr.last.src);
@@ -4639,28 +4796,78 @@ void ui_w2_facts(const radio_view_t *v, const ui_state_t *s, ui_w2_facts_t *f)
 #if CONFIG_NXDN
 		f->emergency = v->ch.mode == RADIO_MODE_NXDN && v->nxdn.emergency;
 #endif
+		if (!ac.played) {	// heard, not played: why, as Standard says it
+			f->note = ac.enc ? TR(CALL_WHY_ENCRYPTED, "Encrypted: not played") :
+				TR(CALL_WHY_OTHER_TG, "Other TG: not played");
+			f->note_warn = true;
+		}
 	}
+#if CONFIG_P25_TRUNK
+	// A trunked channel's state between calls, as Standard's talk line says it
+	if (!f->rx && !f->tx && v->ch.mode == RADIO_MODE_P25 && v->ch.kind == CODEPLUG_KIND_P25_TRUNK &&
+	    v->p25.trunk != RADIO_P25_TRUNK_OFF) {
+		static char state[32];
+		sb_init(&b, state, sizeof state);
+		f->note_warn = p25t_state(v, &b) == 3;
+		f->note = state;
+	}
+#endif
 	if (v->ch.mode != RADIO_MODE_DMR && v->air_src_id != 0)
 		w2_who(f->last, sizeof f->last, v->air_src_name, v->air_src_id);
+#endif
+#if CONFIG_MDC
+	// W2WFP MDC-1200 (mdc1200.md 6): the unit that just keyed a burst on this FM channel, named by its contact, is the
+	// caller for a few seconds, as a digital call's is
+	if (!f->rx && v->ch.mode == RADIO_MODE_FM && v->mdc_src != 0 && v->mdc_ms != 0 &&
+	    (uint32_t)(s->now_ms - v->mdc_ms) < 15000u) {
+		f->rx = true;
+		src = v->mdc_src;
+		group = false;
+		mdc = true;
+		sb_init(&b, name, sizeof name);
+		sb_str(&b, v->mdc_name);
+	}
+	if (v->ch.mode == RADIO_MODE_FM && v->mdc_src != 0)
+		mdc_who(f->last, sizeof f->last, v->mdc_name, v->mdc_src);
 #endif
 	if (f->rx) {
 		// W2WFP (w2wfp.md 38): the caller's color, else the talkgroup's (or the radio called's)
 		f->color = ui_svc_w2_color(src, false);
 		if (f->color == 0)
 			f->color = ui_svc_w2_color(dst, group);
-		w2_who(f->who, sizeof f->who, name, src);
+#if CONFIG_MDC
+		if (mdc)
+			mdc_who(f->who, sizeof f->who, name, (uint16_t)src);
+		else
+#endif
+			w2_who(f->who, sizeof f->who, name, src);
+		(void)mdc;
 		if (!group || (dst != 0 && !hide_tg))
 			w2_target(f->target, sizeof f->target, dst, dst_name, group, s->w2_tg);
 	} else if (f->tx) {
-		// Our own ID: the NXDN unit's, else the radio's DMR ID (the ID P25 sends too unless its channel has one)
+		// Our own ID: the NXDN unit's, an FM channel's MDC-1200 ID while its burst goes out, else the radio's DMR ID (the ID
+		// P25 sends too unless its channel has one)
 		uint32_t own = 0;
+		bool own_mdc = false;
 #if CONFIG_NXDN
 		if (v->ch.mode == RADIO_MODE_NXDN)
 			own = v->nxdn.unit_id;
 #endif
+#if CONFIG_MDC
+		if (own == 0 && v->ch.mode == RADIO_MODE_FM && v->mdc_own != 0) {
+			own = v->mdc_own;
+			own_mdc = true;
+		}
+#endif
 		if (own == 0)
 			own = v->ch.dmr_id != 0 ? v->ch.dmr_id : codeplug_dmr_id();
-		w2_who(f->who, sizeof f->who, NULL, own);
+#if CONFIG_MDC
+		if (own_mdc)
+			mdc_who(f->who, sizeof f->who, NULL, (uint16_t)own);
+		else
+#endif
+			w2_who(f->who, sizeof f->who, NULL, own);
+		(void)own_mdc;
 		if (talk != 0 && (!talk_group || !hide_tg))
 			w2_target(f->target, sizeof f->target, talk, talk_name, talk_group, s->w2_tg);
 	}

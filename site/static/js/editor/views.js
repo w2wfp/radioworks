@@ -13,6 +13,7 @@ import { kindRow, kindName, offeredKinds } from "../codeplug/modes.js";
 import { setKind } from "../codeplug/channelmodes.js";
 import { ALLOWED } from "../codeplug/kpg.js";
 import { specField } from "./modefields.js";
+import { pagerCodes, PAGER_CODES_PER_CHANNEL } from "../codeplug/pagers.js";
 import { combo, comboText } from "./combo.js";
 
 // --- Parsers shared by the columns and the forms ---
@@ -47,6 +48,8 @@ const txFreq = (t) => (r, k, v) => {
 
 // An RX frequency in a receive-only band (model.js listenBand) makes the channel RX only, with TX on RX (followListen)
 const rxFreq = (t) => (r, k, v) => {
+	// W2WFP (w2wfp.md 47): broadcast stations are the radio's FM radio, not channels
+	if (listenBand(parseFreq(v)) === "bcast") return t("editor.err.bcast", { mhz: mhz(parseFreq(v)) });
 	const err = freq(t)(r, k, v);
 	if (!err) followListen(r);
 	return err;
@@ -129,6 +132,36 @@ export function parseAreaKey(row, v, t) {
 	return keyValid(row, n) ? { value: n } : { error: t("editor.err.range", { min: row.min, max: row.max }) };
 }
 
+// W2WFP (docs/spec/mdc1200.md 2): an MDC-1200 unit ID is one 16 bit number. It is shown and typed as the four
+// hexadecimal digits a Motorola's or a Kenwood's CPS lists (a Kenwood's 2216 is 0x2216 on the air and reads back as
+// 2216), or, with the MDC-1200 page's tick box set, as the decimal number those digits make (0x2216 is 8726). The
+// codeplug holds the same number either way. Empty is 0: no ID
+export const mdcView = { decimal: false };
+export const mdcIdText = (v) => (v ? v.toString(16).toUpperCase().padStart(4, "0") : "");
+export const mdcIdShow = (v) => (v ? (mdcView.decimal ? String(v) : mdcIdText(v)) : "");
+export const mdcIdParse = (s) => {
+	const t = String(s ?? "").trim();
+	if (t === "") return { value: 0 };
+	return /^[0-9A-Fa-f]{1,4}$/.test(t) ? { value: parseInt(t, 16) } : { error: "editor.err.mdc_id" };
+};
+// A typed ID as the view shows it: hexadecimal digits, or a decimal number 0-65535
+export const mdcIdInput = (s) => {
+	const t = String(s ?? "").trim();
+	if (t === "") return { value: 0 };
+	if (!mdcView.decimal) return mdcIdParse(t);
+	return /^\d{1,5}$/.test(t) && Number(t) <= 0xFFFF ? { value: Number(t) } : { error: "editor.err.mdc_id_dec" };
+};
+export const mdcOptions = (t) => [[0, t("editor.mdc.off")], [1, t("editor.mdc.press")], [2, t("editor.mdc.release")], [3, t("editor.mdc.both")]];
+
+// The Radio tab's MDC ID (app.js) and the MDC-1200 section's: the four hexadecimal digits, and empty for none. One ID for
+// the whole radio: every FM channel whose setting sends a burst carries it
+export const mdcArea = (t) => (v) => {
+	const p = mdcIdInput(v);
+	if (p.error) return { error: t(p.error) };
+	return { value: p.value === 0 ? null : p.value };
+};
+export const mdcAreaText = (v) => (v == null ? "" : mdcIdShow(v));
+
 const pick = (r, k, v) => {
 	r[k] = v;
 };
@@ -191,13 +224,6 @@ export function contactOptions(m, r, t, all = false) {
 	return [...refOptions(list, t), [SHOW_ALL, t("editor.contact.show_all", { n: m.contacts.length })]];
 }
 
-// W2WFP (w2wfp.md 7): the RX group list a channel's Mode/Channel system sets on every DMR channel it holds (its Group ID
-// Scan list), else null: the channel's own then can't be changed (the system's goes back on at the next save)
-export function systemRxList(m, r) {
-	const s = r.w2sys >= 0 ? (m.w2systems ?? [])[r.w2sys] : null;
-	return s?.rxList && (m.rxLists ?? []).includes(s.rxList) && r.kind !== 4 ? s.rxList : null;
-}
-
 // --- Columns per table ---
 
 // The columns Bulk Edit can set: every editable one but the name and number, which must differ per record. None on a
@@ -250,14 +276,18 @@ export function columns(table, m, t, { features = null } = {}) {
 			only("fm", col("bw", "editor.col.bw", "select", pick, { options: () => [[12.5, "12.5 N"], [25, "25 W"]] })),
 			only("fm", col("rxTone", "editor.col.rx_tone", "text", tone(t), { format: (v) => toneText(v, t), editValue: (v) => v, combo: toneCombo(t) })),
 			tx(only("fm", col("txTone", "editor.col.tx_tone", "text", tone(t), { format: (v) => toneText(v, t), editValue: (v) => v, combo: toneCombo(t) }))),
+			// W2WFP (mdc1200.md 2): the channel's MDC-1200 setting; the ID its burst carries is the radio's one
+			only("fm", col("mdc", "editor.col.mdc", "select", pick, { options: () => mdcOptions(t) })),
 			only("dmr", col("colorCode", "editor.col.cc", "select", pick, { options: () => [...Array(16).keys()].map((n) => [n, String(n)]) })),
 			only("dmr", col("timeslot", "editor.col.ts", "select", (r, k, v) => tsSet(r, v), { options: (r) => tsOptions(r, t), get: tsGet })),
 			only("dmr", col("contact", "editor.col.contact", "select", (r, k, v) => {
 				if (v === SHOW_ALL) gridAll = true;	// the cell again lists every contact
 				else r[k] = v;
 			}, { options: (r) => contactOptions(m, r, t, gridAll), format: (v) => refLabel(v, t), sortValue: (r) => refLabel(r.contact, t) })),
-			((c) => ({ ...c, readOnly: (r) => c.readOnly(r) || !!systemRxList(m, r) }))(only("dmr", col("rxList", "editor.col.rx_list", "select", pick,
-				{ options: () => refOptions(m.rxLists, t), get: (r) => systemRxList(m, r) ?? r.rxList, format: (v) => refLabel(v, t), sortValue: (r) => refLabel(r.rxList, t) }))),
+			// W2WFP (w2wfp.md 9): a Group ID scan channel hears every group, so it has no list to choose
+			((c) => ({ ...c, readOnly: (r) => c.readOnly(r) || !!r.groupScan }))(only("dmr", col("rxList", "editor.col.rx_list", "select", pick,
+				{ options: () => refOptions(m.rxLists, t), format: (v) => refLabel(v, t), sortValue: (r) => refLabel(r.rxList, t) }))),
+			only("dmr", col("groupScan", "editor.col.group_scan", "bool", bool)),
 			{ ...col("rxOnly", "editor.col.rx_only", "bool", bool), get: rxOnlyGet, set: (r, v) => rxOnlySet(r, v) },
 			col("zoneSkip", "editor.col.zone_skip", "bool", bool),
 		];
@@ -275,7 +305,9 @@ export function columns(table, m, t, { features = null } = {}) {
 			col("type", "editor.col.call_type", "select", pick, { options: () => [["group", t("editor.call.group")], ["private", t("editor.call.private")], ["all", t("editor.call.all")]] }),
 			col("timeslot", "editor.col.ts_override", "select", pick, { options: () => [[0, t("editor.none")], [1, "1"], [2, "2"]] }),
 			// W2WFP (w2wfp.md 20): the mode the contact names calls in; the filter box finds a mode's contacts
-			{ ...col("mode", "editor.col.contact_mode", "select", pick, { options: () => [["any", t("editor.w2c.any")], ["dmr", "DMR"], ["nxdn", "NXDN"], ["p25", "P25"]] }),
+			// W2WFP (mdc1200.md 2): this is the raw contact table, so an MDC unit still reads as one here; it is made in the
+			// Contacts tab's MDC-1200 section, not offered among the modes a new contact is given in the tree
+			{ ...col("mode", "editor.col.contact_mode", "select", pick, { options: () => [["any", t("editor.w2c.any")], ["dmr", "DMR"], ["nxdn", "NXDN"], ["p25", "P25"], ["mdc", "MDC 1200"]] }),
 				get: (r) => r.mode ?? "any" },
 			// W2WFP (w2wfp.md 28): the trunked system whose calls the contact names; none: conventional calls
 			{ ...col("trunk", "editor.col.contact_trunk", "select", (r, k, v) => { if (v) r.trunk = v; else delete r.trunk; },
@@ -359,6 +391,46 @@ export function systemOptions(m, t, type, current, optional = false) {
 }
 
 // features: the connected radio's (null: none), which says the kinds a channel may be made
+// W2WFP paging (paging.md 3.1): a channel's page codes, None, one name, or "n page codes", picked from the Paging
+// tab's list in the members dialog every other list of records uses. The codes are held on the record copy the dialog
+// is editing, so undo keeps its copies apart
+function pagerField(m, t) {
+	const picked = new WeakMap();	// the record copy, and the codes picked for it
+	const name = (i) => (m.pagers ?? [])[i]?.name || t("editor.paging.pager_n", { n: i + 1 });
+	return {
+		type: "custom", key: "pagers",
+		render: (r) => {
+			const codes = pagerCodes(r).slice(0, PAGER_CODES_PER_CHANNEL);
+			picked.set(r, codes);
+			const btn = h("button", { type: "button", class: "btn" });
+			const show = () => {
+				btn.textContent = !codes.length ? t("editor.paging.none")
+					: codes.length === 1 ? name(codes[0]) : t("editor.paging.codes_n", { n: codes.length });
+			};
+			btn.addEventListener("click", () => membersDialog(t("editor.paging.codes_title"), codes,
+				(m.pagers ?? []).map((_, i) => i), PAGER_CODES_PER_CHANNEL, t, name, (list) => {
+					codes.splice(0, codes.length, ...list);
+					show();
+				}, { numeric: true }));
+			show();
+			return h("div", { class: "form-row" }, h("label", {}, t("editor.col.pager")), btn,
+				h("span", { class: "small muted" }, t("editor.paging.codes_help")));
+		},
+		parse: (r) => {
+			const codes = (picked.get(r) ?? []).slice(0, PAGER_CODES_PER_CHANNEL);
+			if (codes.length) {
+				r.pagers = codes;
+				if (codes.length === 1) r.pager = codes[0];
+				else delete r.pager;
+			} else {
+				delete r.pagers;
+				delete r.pager;
+			}
+			return [];
+		},
+	};
+}
+
 export function channelForm(m, t, { features = null } = {}) {
 	let formAll = false;	// Show all picked in the TX Contact list
 	const sel = (key, label, options, extra = {}) => ({ key, label: t(label), type: "select", options, ...extra });
@@ -428,6 +500,12 @@ export function channelForm(m, t, { features = null } = {}) {
 		fm(sel("squelch", "editor.col.squelch", () => [[0, t("editor.squelch.default")], ...[...Array(21).keys()].map((n) => [n + 1, String(n + 1)])])),
 		fm({ ...chk("vox", "editor.col.vox"), disabled: noTx }),
 		fm({ ...chk("toneBurst", "editor.col.tone_burst"), disabled: noTx }),
+		// W2WFP (mdc1200.md 2): MDC-1200 on this channel, when its data burst goes out, and the ID it carries (empty:
+		// the radio's, on the Radio tab)
+		// noTx reads the form's inputs (value, checked), so it is handed them as it is by the fields above
+		fm(sel("mdc", "editor.col.mdc", () => mdcOptions(t), { disabled: noTx })),
+		// W2WFP (mdc1200.md 2): one ID for the whole radio, set on the Radio tab
+		fm({ type: "note", key: "mdcNote", text: (value, w) => (!w?.mdc ? "" : t("editor.mdc.radio_id")) }),
 		dmr({ group: t("editor.form.digital") }),
 		dmr(sel("colorCode", "editor.col.cc", () => [...Array(16).keys()].map((n) => [n, String(n)]))),
 		dmr(sel("timeslot", "editor.col.ts", (r) => tsOptions(r, t), { get: tsGet, set: tsSet })),
@@ -438,12 +516,11 @@ export function channelForm(m, t, { features = null } = {}) {
 				else r.contact = v;
 			},
 		})),
-		dmr(sel("rxList", "editor.col.rx_list", () => refOptions(m.rxLists, t), {
-			// set by the channel's system (its Group ID Scan list): shown, locked, named
-			get: (r) => systemRxList(m, r) ?? r.rxList,
-			disabled: (w) => !!systemRxList(m, w),
-			label: (w) => (systemRxList(m, w) ? t("editor.col.rx_list_system", { name: m.w2systems[w.w2sys].name }) : t("editor.col.rx_list")),
-		})),
+		dmr(sel("rxList", "editor.col.rx_list", () => refOptions(m.rxLists, t), { disabled: (w) => !!w.groupScan })),
+		// W2WFP (w2wfp.md 9): Group ID scan: every group on this channel, with no MONITOR press (the RX group list is
+		// then not the way in, so its picker goes)
+		dmr(chk("groupScan", "editor.col.group_scan")),
+		dmr({ type: "note", key: "groupScanNote", text: (value, w) => (w?.groupScan ? t("editor.col.group_scan_help") : "") }),
 		// W2WFP: the channel's own ID, named for its mode (NXDN ID, P25 Unit ID), or the system's / radio's (0)
 		dmr({ ...chk("w2useGlobal", "editor.w2.id_global"), key: "w2useGlobal", get: (r) => r.w2useGlobal ?? !r.dmrId,
 			set: (r, v) => { r.w2useGlobal = !!v; if (v) r.dmrId = 0; }, show: (r) => recordField(r, "dmrId"),
@@ -456,6 +533,11 @@ export function channelForm(m, t, { features = null } = {}) {
 		dmr(sel("aliasTs1", "editor.col.alias_ts1", () => aliasOptions(t))),
 		dmr(sel("aliasTs2", "editor.col.alias_ts2", () => aliasOptions(t))),
 		dmr(chk("noBeep", "editor.col.no_beep")),
+		// W2WFP paging (paging.md 3): the page codes this channel answers, from the Paging tab's list, on every kind of
+		// channel. The tones are decoded from the audio the channel plays: FM's receiver (paging.md 2.2), a digital
+		// call's voice (2.1), a trunked talk group's calls (2.4). Up to ten of them are a page group (3.1)
+		{ group: t("editor.tab.w2pager") },
+		pagerField(m, t),
 		{ group: t("editor.form.scan") },
 		chk("zoneSkip", "editor.col.zone_skip"),
 		chk("hideTg", "editor.col.hide_tg"),	// W2WFP: simple mode shows no talkgroup on this channel
@@ -542,8 +624,8 @@ export function formDialog(title, fields, record, t, onSave, opts = {}) {
 			body.append(row);
 			continue;
 		} else if (f.type === "custom") {
-			// a part the caller draws (a table of rows): f.render() gives its element, f.parse(work) its errors on save
-			const row = f.render();
+			// a part the caller draws (a table of rows): f.render(work) gives its element, f.parse(work) its errors on save
+			const row = f.render(work);
 			rows.push({ f, input: null, row });
 			body.append(row);
 		} else if (f.type === "note") {
@@ -673,7 +755,8 @@ export function formDialog(title, fields, record, t, onSave, opts = {}) {
 
 // --- Members of a zone or an RX group list ---
 
-export function membersDialog(title, members, pool, max, t, label, onSave) {
+// opts.numeric: the members are plain numbers the label names (a pager's index), not records a number stands in for
+export function membersDialog(title, members, pool, max, t, label, onSave, opts = {}) {
 	let list = members.slice();
 	const filter = h("input", { type: "search", placeholder: t("editor.filter"), "aria-label": t("editor.filter") });
 	const avail = h("select", { multiple: true, size: 14, class: "members-list", "aria-label": t("editor.members.available") });
@@ -684,7 +767,7 @@ export function membersDialog(title, members, pool, max, t, label, onSave) {
 		const inList = new Set(list);
 		avail.replaceChildren(...pool.filter((x) => !inList.has(x) && label(x).toLowerCase().includes(f))
 			.map((x) => Object.assign(h("option", {}, label(x)), { _v: x })));
-		chosen.replaceChildren(...list.map((x) => Object.assign(h("option", {}, typeof x === "number" ? t("editor.missing", { n: x }) : label(x)), { _v: x })));
+		chosen.replaceChildren(...list.map((x) => Object.assign(h("option", {}, typeof x === "number" && !opts.numeric ? t("editor.missing", { n: x }) : label(x)), { _v: x })));
 		count.textContent = t("editor.members.count", { n: list.length, max });
 	};
 	const picked = (sel) => [...sel.selectedOptions].map((o) => o._v);

@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+// The FM receiver's audio for the pager and MDC decoders (radio/fm_audio.h). The board's receive path is the same one
+// the APRS demodulator uses (hrc_fm_rx_read on the DM-32, hal_afsk.h rx_*): it holds the receiver's demodulated audio,
+// 8 kHz, and the radio task drains it here in the same poll as the channel's other work. APRS and this never run
+// together: the radio core keeps APRS off while a paging channel is being listened to (radio_sm.c's APRSTICK).
+#include "config.h"
+
+#if (CONFIG_PAGER || CONFIG_MDC) && CONFIG_FM
+#include "radio/fm_audio.h"
+#include "radio/pager.h"
+#include "mdc/mdc1200.h"
+#include "board.h"
+
+#define FM_AUDIO_RETRY_MS	1000u	// a refused start (no memory, the audio path busy) is tried this much later
+#define FM_AUDIO_BLOCK		160u	// samples drained per read: 20 ms
+
+static bool want, running;
+static uint8_t refusals;
+static uint32_t retry_ms;
+static uint32_t blocks;
+#if CONFIG_MDC
+static mdc_rx_t rx;
+static bool rx_ready;
+static mdc_frame_t frame;
+static bool fresh;
+#endif
+
+void fm_audio_want(bool on)
+{
+	want = on;
+}
+
+bool fm_audio_active(void)
+{
+	return running;
+}
+
+#if CONFIG_MDC
+bool fm_audio_take_mdc(mdc_frame_t *f)
+{
+	if (!fresh) {
+		return false;
+	}
+	*f = frame;
+	fresh = false;
+	return true;
+}
+#else
+bool fm_audio_take_mdc(mdc_frame_t *f)
+{
+	(void)f;
+	return false;
+}
+#endif
+
+void fm_audio_service(uint32_t now_ms)
+{
+	const hal_afsk_t *h = board.afsk;
+	if (h == NULL || h->rx_start == NULL || h->rx_read == NULL) {
+		return;		// this board has no copy of its FM audio for the CPU: nothing to decode from
+	}
+	if (want && !running) {
+		if (refusals != 0 && (int32_t)(now_ms - retry_ms) < 0) {
+			return;		// the last try was refused: wait before routing the receiver again
+		}
+#if CONFIG_MDC
+		if (!rx_ready) {
+			mdc_rx_init(&rx, h->rx_rate_hz != 0 ? h->rx_rate_hz : 8000u);
+			rx_ready = true;
+		}
+#endif
+		running = h->rx_start();
+		if (!running) {
+			if (refusals < 255u) {
+				refusals++;
+			}
+			retry_ms = now_ms + FM_AUDIO_RETRY_MS;
+			return;
+		}
+		refusals = 0;
+	} else if (!want && running) {
+		if (h->rx_stop != NULL) {
+			h->rx_stop();
+		}
+		running = false;
+		refusals = 0;
+		return;
+	}
+	if (!running) {
+		return;
+	}
+	int16_t buf[FM_AUDIO_BLOCK];
+	uint16_t k;
+	while ((k = h->rx_read(buf, FM_AUDIO_BLOCK)) != 0) {
+		blocks++;
+#if CONFIG_PAGER
+		if (pager_on()) {
+			pager_audio(buf, k);	// W2WFP: a page heard on this channel (paging.md 2.2)
+		}
+#endif
+#if CONFIG_MDC
+		if (mdc_rx_feed(&rx, buf, k, now_ms, &frame)) {
+			fresh = true;	// the radio task takes it on its next poll
+		}
+#endif
+	}
+}
+
+void fm_audio_stats(uint32_t *n, uint32_t *refused)
+{
+	*n = blocks;
+	*refused = refusals;
+}
+#else
+#include "radio/fm_audio.h"
+
+void fm_audio_want(bool on) { (void)on; }
+bool fm_audio_active(void) { return false; }
+void fm_audio_service(uint32_t now_ms) { (void)now_ms; }
+bool fm_audio_take_mdc(mdc_frame_t *f) { (void)f; return false; }
+void fm_audio_stats(uint32_t *b, uint32_t *r) { *b = 0; *r = 0; }
+#endif

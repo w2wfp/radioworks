@@ -63,6 +63,7 @@ void dm32_radio_diag(dm32_radio_diag_t *d);
 char dm32_rf_setup(void);	// the RF section start-up found, as rf_setup: no bus traffic
 bool dm32_diag_line(uint8_t i, char *buf, uint8_t len);
 void dm32_diag_reset(void);
+bool dm32_diag_key(uint8_t digit);	// board.diag_key: the broadcast tuner's bench check (hardware-dm32.md 8.7)
 bool dm32_view_line(uint8_t i, char *buf, uint8_t len);	// the debug link's board.* keys (view_dm32.c)
 
 #endif

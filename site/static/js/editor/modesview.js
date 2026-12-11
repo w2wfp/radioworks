@@ -168,10 +168,12 @@ export function systemDialog(api, s, isNew) {
 	const tables = entryTables(api, s);
 	const at = (id) => fields.findIndex((f) => f.group === t(`editor.modes.sec.${id}`));
 	const ctl = tables.filter((x) => x.control), opt = tables.filter((x) => !x.control);
+	// what the type draws itself as tables (Capacity Plus's repeater pool and talk groups: mode_cp.js)
+	const own2 = mod.tables ? mod.tables(api, s) : { before: [], after: [] };
 	const radio = at("radio");
-	fields.splice(radio < 0 ? fields.length : radio, 0, ...ctl.flatMap((x) => x.fields));
+	fields.splice(radio < 0 ? fields.length : radio, 0, ...[...own2.before, ...ctl.flatMap((x) => x.fields)]);
 	const share = at("sharing");
-	fields.splice(share < 0 ? fields.length : share, 0, ...opt.flatMap((x) => x.fields));
+	fields.splice(share < 0 ? fields.length : share, 0, ...[...own2.after, ...opt.flatMap((x) => x.fields)]);
 	// the key, when the type has one: blank = none
 	const sec = mod.secret;
 	if (sec) {

@@ -91,6 +91,9 @@ static const step_t steps[] = {
 	{ NULL, "pttup", NULL, false, true, 300 },
 	{ "Reply, permit before keying (radios with CAP_BEEP_NOT_ON_AIR)", "pttdown", "TX_PERMIT_SHORT", false, false, 600 },
 	{ NULL, "pttup", NULL, false, true, 300 },
+	// W2WFP: the MDC-1200 release burst's sidetone, which the radio plays after an MDC transmission (mdc1200.md 2).
+	// It is not a mode change the sim script makes, so the reel plays it here rather than through a key
+	{ "MDC-1200 release tone, with its sidetone on", NULL, "MDC_SIDETONE", false, false, 300 },
 	{ "Text message", "msg:9991234,Net_starts_in_5_min", NULL, false, false, 0 },
 	{ NULL, "back", NULL, false, false, 0 },
 	{ "Battery runs down", "battery:14", NULL, false, false, 0 },

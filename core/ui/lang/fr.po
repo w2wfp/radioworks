@@ -623,6 +623,11 @@ msgid "No actions here"
 msgstr "Pas d'action ici"
 
 #: core/ui/ui_app.c
+msgctxt "PAGER_TOAST_CLEARED"
+msgid "Page cleared"
+msgstr "Appel effacé"
+
+#: core/ui/ui_app.c
 msgctxt "EMERG_TOAST_ACKNOWLEDGED"
 msgid "Emergency acknowledged"
 msgstr "Urgence acquittée"
@@ -1442,6 +1447,81 @@ msgctxt "FIND_HINT"
 msgid "PTT talk  OK open  # more"
 msgstr "PTT Parler OK #+"
 
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_TOAST_ALREADY_SAVED"
+msgid "Already a preset"
+msgstr "Déjà en mémoire"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_TOAST_FULL"
+msgid "Presets full"
+msgstr "Mémoires pleines"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_TOAST_SAVED"
+msgid "Station saved"
+msgstr "Station enregistrée"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_TOAST_NOT_SAVED"
+msgid "Not saved"
+msgstr "Non enregistré"
+
+#: core/ui/ui_fmradio.c core/ui/ui_menus.c
+msgctxt "TITLE_FM_RADIO"
+msgid "FM radio"
+msgstr "Radio FM"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_BODY_PRESET"
+msgid "Preset "
+msgstr "Mémoire "
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_BODY_PAUSED"
+msgid "Paused"
+msgstr "En pause"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_HINT_TYPING"
+msgid "OK tune  Back clear"
+msgstr "OK régler  Retour effacer"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_HINT"
+msgid "Up Down tune  OK presets"
+msgstr "Haut Bas régler  OK mémoires"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_TOAST_NOT_BCAST"
+msgid "Not an FM broadcast frequency"
+msgstr "Pas une fréquence de radio FM"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_ROW_SAVE"
+msgid "Save this station"
+msgstr "Enregistrer la station"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_VALUE_PLAYING"
+msgid "Playing"
+msgstr "En écoute"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_TOAST_REMOVED"
+msgid "Preset removed"
+msgstr "Mémoire effacée"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_TITLE_PRESETS"
+msgid "Presets"
+msgstr "Mémoires"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_HINT_PRESETS"
+msgid "OK tune  Hold OK remove"
+msgstr "OK régler  OK long effacer"
+
 #: core/ui/ui_gps.c
 msgctxt "GPS_TITLE_STATUS"
 msgid "Status"
@@ -1583,6 +1663,11 @@ msgid "Zones"
 msgstr "Zones"
 
 #: core/ui/ui_menus.c
+msgctxt "TITLE_PAGER"
+msgid "Pager"
+msgstr "Appel"
+
+#: core/ui/ui_menus.c
 msgctxt "HUB_VALUE_NEW"
 msgid " new"
 msgstr " nouveaux"
@@ -1598,9 +1683,9 @@ msgid "Channels: not in this build"
 msgstr "Canaux non supportés"
 
 #: core/ui/ui_menus.c
-msgctxt "HINT_1_7_OPEN_BACK"
-msgid "1-7 open  Back"
-msgstr "1-7 ouvrir  Retour"
+msgctxt "HINT_1_8_OPEN_BACK"
+msgid "1-8 open  Back"
+msgstr "1-8 ouvrir  Retour"
 
 #: core/ui/ui_menus.c
 msgctxt "ACT_ROW_TALK_TO"
@@ -4148,6 +4233,26 @@ msgid "Mic AGC"
 msgstr "AGC micro"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_MIC_GAIN_FM"
+msgid "Mic gain FM"
+msgstr "Gain micro FM"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_MIC_GAIN_DMR"
+msgid "Mic gain DMR"
+msgstr "Gain micro DMR"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_MIC_GAIN_NXDN"
+msgid "Mic gain NXDN"
+msgstr "Gain micro NXDN"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_MIC_GAIN_P25"
+msgid "Mic gain P25"
+msgstr "Gain micro P25"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_MIC_NOISE_REDUCTION"
 msgid "Mic noise reduction"
 msgstr "Réduction bruit mic"
@@ -4688,6 +4793,46 @@ msgid "Edit scan lists in qdmr"
 msgstr "Éditer balayage qdmr"
 
 #: core/ui/ui_menus.c
+msgctxt "PAGER_ROW_NONE"
+msgid "Pager"
+msgstr "Appel"
+
+#: core/ui/ui_menus.c
+msgctxt "PAGER_ROW_CONFIRM"
+msgid "OK again to send"
+msgstr "OK encore : envoyer"
+
+#: core/ui/ui_menus.c
+msgctxt "PAGER_TOAST_NONE"
+msgid "No pagers: build them in the CPS"
+msgstr "Aucun appel : créez-les dans le CPS"
+
+#: core/ui/ui_menus.c
+msgctxt "PAGER_TOAST_SENT"
+msgid "Page sent"
+msgstr "Appel envoyé"
+
+#: core/ui/ui_menus.c
+msgctxt "PAGER_TOAST_RX_ONLY"
+msgid "Receive only: no page"
+msgstr "Réception seule : pas d'appel"
+
+#: core/ui/ui_menus.c
+msgctxt "PAGER_TOAST_INHIBITED"
+msgid "TX inhibited"
+msgstr "TX interdite"
+
+#: core/ui/ui_menus.c
+msgctxt "PAGER_TOAST_NOT_FM"
+msgid "A page goes out on FM"
+msgstr "Un appel part en FM"
+
+#: core/ui/ui_menus.c
+msgctxt "PAGER_SEND_HINT"
+msgid "OK twice to send  Back"
+msgstr "OK deux fois envoie  Retour"
+
+#: core/ui/ui_menus.c
 msgctxt "LANG_VALUE_IN_USE"
 msgid "In use"
 msgstr "En utilisation"
@@ -4911,6 +5056,11 @@ msgstr "SCAN"
 msgctxt "TOP_CHIP_ROAM"
 msgid "ROAM"
 msgstr "RMNG"
+
+#: core/ui/ui_screens.c
+msgctxt "SPLASH_BODY_CRASHED"
+msgid "Restarted after a crash"
+msgstr "Redémarré après un plantage"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_HUNT"
@@ -5611,6 +5761,21 @@ msgstr "URGENCE"
 msgctxt "EMERG_HINT"
 msgid "OK acknowledge  Back hide"
 msgstr "OK acquit. Ret cahe"
+
+#: core/ui/ui_screens.c
+msgctxt "PAGER_WORD"
+msgid "PAGE"
+msgstr "APPEL"
+
+#: core/ui/ui_screens.c
+msgctxt "PAGER_NO_NAME"
+msgid "Page heard"
+msgstr "Appel reçu"
+
+#: core/ui/ui_screens.c
+msgctxt "PAGER_HINT"
+msgid "OK or Back ends it"
+msgstr "OK ou Retour le termine"
 
 #: core/ui/ui_screens.c
 msgctxt "VOL_LABEL_SHORT"

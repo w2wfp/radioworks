@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The codeplug settings area (docs/spec/codeplug-settings.md): keyed values in one 4 KB sector of the EEPROM image,
-// for settings the open-firmware layout has no field for. Entries are {key, value: Uint8Array}, in the area's order.
+// The codeplug settings area (docs/spec/codeplug-settings.md): keyed values in a 4 KB sector of the EEPROM image and,
+// when that is full, its continuation in the next one (2.4), for settings the open-firmware layout has no field for. Entries are {key, value: Uint8Array}, in the area's order.
 // A writer keeps the keys it doesn't know byte for byte and never writes over an area of a version it doesn't know.
 
 import { EE } from "./image.js";
@@ -11,6 +11,10 @@ export const KV_ADDR = EE + 0x0E000;
 export const KV_SIZE = 0x1000;
 export const KV_VERSION = 1;
 export const KV_HDR = 16;	// the header length this version writes
+export const KV_CONT = EE + 0x0F000;	// the continuation (2.4), named by the area's header bytes 12-15
+const KV_LINK = 0x0F000;		// what those bytes hold: the continuation's offset in the EEPROM image
+// What the area and its continuation hold together, entries with their 4-byte headers
+export const KV_ROOM = 2 * (KV_SIZE - KV_HDR);
 const MAGIC = [0x52, 0x46, 0x4B, 0x56];	// "RFKV"
 
 // The highest DMR ID a key may hold (CODEPLUG_DMR_ID_MAX); above it the key reads as absent
@@ -46,9 +50,22 @@ export const KEYS = [
 	// W2WFP audio (w2wfp.md 36)
 	{ name: "micSens", key: 0x802D, type: "enum", size: 1, min: 0, max: 2 },
 	{ name: "micGain", key: 0x802E, type: "uint", size: 1, min: 0, max: 10 },
+	// W2WFP (w2wfp.md 36.4): a mode's own Mic gain; not set, the radio's Mic gain is what that mode sends
+	{ name: "micGainFm", key: 0x803F, type: "uint", size: 1, min: 0, max: 10 },
+	{ name: "micGainDmr", key: 0x8040, type: "uint", size: 1, min: 0, max: 10 },
+	{ name: "micGainNxdn", key: 0x8041, type: "uint", size: 1, min: 0, max: 10 },
+	{ name: "micGainP25", key: 0x8042, type: "uint", size: 1, min: 0, max: 10 },
 	{ name: "rxSens", key: 0x802F, type: "enum", size: 1, min: 0, max: 3 },
 	{ name: "eqRx", key: 0x8030, type: "enum", size: 1, min: 0, max: 5 },
 	{ name: "eqTx", key: 0x8031, type: "enum", size: 1, min: 0, max: 5 },
+	// W2WFP MDC-1200 (mdc1200.md): the radio's own unit ID; a channel's mode and own ID are channel records, model.js
+	{ name: "mdcId", key: 0x803C, type: "uint", size: 2, min: 0, max: 65535 },
+	// W2WFP MDC-1200 (mdc1200.md 2): the sidetone, a short beep after the release burst; off when absent
+	{ name: "mdcSidetone", key: 0x8047, type: "enum", size: 1, min: 0, max: 1 },
+	// W2WFP paging (paging.md 3): the gap between a page's tones, the silence before its first tone, and its sidetone
+	{ name: "pagerGap", key: 0x8048, type: "uint", size: 2, min: 0, max: 2000 },
+	{ name: "pagerDelay", key: 0x8049, type: "uint", size: 2, min: 0, max: 2000 },
+	{ name: "pagerSidetone", key: 0x804A, type: "enum", size: 1, min: 0, max: 1 },
 	// Retired (update 19): the NXDN FM path test (w2wfp.md 14). Read as absent, deleted on the next write
 	{ name: "nxdnFm", key: 0x800C, type: "enum", size: 1, min: 0, max: 7, retired: true },
 	{ name: "nxdnFmAmp", key: 0x800D, type: "uint", size: 2, min: 0, max: 8000, retired: true },
@@ -79,27 +96,35 @@ const SCALAR_MAX = 8;	// a scalar's widest value
 const u16 = (b, o) => b[o] | (b[o + 1] << 8);
 const u32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
 
-// The area in an image's bytes: {state, entries}. state: "valid"; "empty" (an erased sector); "bad" (anything else
-// that isn't a valid area, version 0 too); "newer" (our magic with a later version). Only a valid area has entries
-export function decodeArea(bytes) {
-	const s = bytes.subarray(KV_ADDR, KV_ADDR + KV_SIZE);
-	if (s.length < KV_SIZE) return { state: "empty", entries: [] };
-	if (!MAGIC.every((x, i) => s[i] === x)) return { state: s.every((x) => x === 0xFF) ? "empty" : "bad", entries: [] };
+// One sector's entries: {state, entries, link}
+function decodeSector(s) {
+	if (s.length < KV_SIZE) return { state: "empty", entries: [], link: 0 };
+	if (!MAGIC.every((x, i) => s[i] === x)) return { state: s.every((x) => x === 0xFF) ? "empty" : "bad", entries: [], link: 0 };
 	// no version 0 was ever written: a damaged byte, not a later version's area that must be left alone
-	if (s[4] !== KV_VERSION) return { state: s[4] > KV_VERSION ? "newer" : "bad", entries: [] };
+	if (s[4] !== KV_VERSION) return { state: s[4] > KV_VERSION ? "newer" : "bad", entries: [], link: 0 };
 	const hdr = s[5], len = u16(s, 6);
-	if (hdr < KV_HDR || hdr + len > KV_SIZE) return { state: "bad", entries: [] };
+	if (hdr < KV_HDR || hdr + len > KV_SIZE) return { state: "bad", entries: [], link: 0 };
 	const data = s.subarray(hdr, hdr + len);
-	if (crc32(data) !== u32(s, 8)) return { state: "bad", entries: [] };
+	if (crc32(data) !== u32(s, 8)) return { state: "bad", entries: [], link: 0 };
 	const entries = [];
 	for (let o = 0; o < len;) {
-		if (o + 4 > len) return { state: "bad", entries: [] };
+		if (o + 4 > len) return { state: "bad", entries: [], link: 0 };
 		const key = u16(data, o), n = u16(data, o + 2);
-		if (o + 4 + n > len) return { state: "bad", entries: [] };
+		if (o + 4 + n > len) return { state: "bad", entries: [], link: 0 };
 		entries.push({ key, value: data.slice(o + 4, o + 4 + n) });
 		o += 4 + n;
 	}
-	return { state: "valid", entries };
+	return { state: "valid", entries, link: u32(s, 12) };
+}
+
+// The area in an image's bytes: {state, entries}. state: "valid"; "empty" (an erased sector); "bad" (anything
+// else that isn't a valid area, version 0 too); "newer" (our magic with a later version). Only a valid area has
+// entries: its own, then its continuation's when it names a valid one. A reader takes a key's first entry
+export function decodeArea(bytes) {
+	const a = decodeSector(bytes.subarray(KV_ADDR, KV_ADDR + KV_SIZE));
+	if (a.state !== "valid") return { state: a.state, entries: [] };
+	const c = a.link === KV_LINK ? decodeSector(bytes.subarray(KV_CONT, KV_CONT + KV_SIZE)) : null;
+	return { state: "valid", entries: c?.state === "valid" ? [...a.entries, ...c.entries] : a.entries };
 }
 
 // A key's value: the first entry's (4, "one entry per key"), or null when absent
@@ -208,14 +233,10 @@ export function recordValue(rec, old = null) {
 export const sameRecord = (a, b) => a === b || (a != null && b != null && a.dmr === b.dmr && a.fm === b.fm
 	&& a.hz.every((x, i) => x === b.hz[i]) && a.ms.every((x, i) => x === b.ms[i]));
 
-// The sector for entries (duplicates dropped): header, entries, 0xFF to the end. Throws when they don't fit. prev, a
-// valid area's sector, gives its header length and the header bytes past the CRC, kept as found (2.4: a later
-// version's fields and the continuation); a new area has them 0
-export function encodeArea(entries, prev = null) {
-	entries = dedupe(entries);
-	const hdr = prev ? prev[5] : KV_HDR;
+// One sector of entries: header, entries, 0xFF to the end. hdr its header length, extra the header bytes from 16 on
+// (a later version's fields, kept as found), link the continuation it names (0: none)
+function sectorOf(entries, hdr, extra, link) {
 	const len = entries.reduce((n, e) => n + 4 + e.value.length, 0);
-	if (hdr + len > KV_SIZE) throw new RangeError("codeplug settings area full");
 	const s = new Uint8Array(KV_SIZE).fill(0xFF);
 	let o = hdr;
 	for (const e of entries) {
@@ -231,21 +252,66 @@ export function encodeArea(entries, prev = null) {
 	s[5] = hdr;
 	s[6] = len & 0xFF;
 	s[7] = len >> 8;
-	const crc = crc32(s.subarray(hdr, hdr + len));
-	s.set(idValue(crc), 8);
-	if (prev) s.set(prev.subarray(12, hdr), 12);
-	else s.fill(0, 12, hdr);
+	s.set(idValue(crc32(s.subarray(hdr, hdr + len))), 8);
+	s.set(idValue(link), 12);
+	s.fill(0, 16, hdr);
+	if (extra) s.set(extra.subarray(0, hdr - 16), 16);
 	return s;
 }
 
-// Write entries into an image's bytes as the area, only when the sector's bytes change. Refuses (returns false,
-// writes nothing) over an area of a newer version. True when the sector holds the entries afterwards
+// The sectors for entries (duplicates dropped): {area, cont}. Each entry goes to the area while it fits there, the
+// rest to the continuation (null when none is needed). prev, a valid area's sector, gives its header length and the
+// header bytes past the link, kept as found; a link to anything but the continuation is kept too when none is needed.
+// Throws when they don't fit in both
+export function encodeSectors(entries, prev = null) {
+	entries = dedupe(entries);
+	const hdr = prev ? prev[5] : KV_HDR;
+	const a = [], c = [];
+	let used = 0, used1 = 0;
+	for (const e of entries) {
+		const n = 4 + e.value.length;
+		if (hdr + used + n <= KV_SIZE) {
+			a.push(e);
+			used += n;
+		} else if (KV_HDR + used1 + n <= KV_SIZE) {
+			c.push(e);
+			used1 += n;
+		} else throw new RangeError("codeplug settings area full");
+	}
+	const keep = prev ? u32(prev, 12) : 0;
+	const link = c.length ? KV_LINK : keep === KV_LINK ? 0 : keep;
+	return {
+		area: sectorOf(a, hdr, prev ? prev.subarray(16, hdr) : null, link),
+		cont: c.length ? sectorOf(c, KV_HDR, null, 0) : null,
+	};
+}
+
+// The area's sector alone, for entries that fit in it (throws otherwise): as encodeSectors
+export function encodeArea(entries, prev = null) {
+	const { area, cont } = encodeSectors(entries, prev);
+	if (cont) throw new RangeError("codeplug settings area full");
+	return area;
+}
+
+// Both sectors into an image's bytes: the continuation erased when none is needed and the old one was ours
+function putSectors(bytes, { area, cont }) {
+	const have = bytes.subarray(KV_ADDR, KV_ADDR + KV_SIZE), have1 = bytes.subarray(KV_CONT, KV_CONT + KV_SIZE);
+	if (have1.length === KV_SIZE) {
+		const was = decodeSector(have1).state;
+		if (cont) {
+			if (!cont.every((x, i) => x === have1[i])) have1.set(cont);
+		} else if (was === "valid") have1.fill(0xFF);
+	} else if (cont) throw new RangeError("codeplug settings area full");
+	if (!area.every((x, i) => x === have[i])) have.set(area);
+}
+
+// Write entries into an image's bytes as the area (and its continuation), only where the bytes change. Refuses
+// (returns false, writes nothing) over an area of a newer version. True when the sectors hold the entries afterwards
 export function putArea(bytes, entries) {
 	const state = decodeArea(bytes).state;
 	if (state === "newer") return false;
 	const have = bytes.subarray(KV_ADDR, KV_ADDR + KV_SIZE);
-	const s = encodeArea(entries, state === "valid" ? have : null);
-	if (!s.every((x, i) => x === have[i])) have.set(s);
+	putSectors(bytes, encodeSectors(entries, state === "valid" ? have : null));
 	return true;
 }
 
@@ -281,11 +347,11 @@ const sameBytes = (a, b) => a === b || (a != null && b != null && a.length === b
 // - The radio has no valid area, or no base is given (a file sent as it is): the file's.
 // Throws RangeError when the radio's keys and the edit's don't fit together
 export function areaForWrite(file, radio, base = null) {
-	const sector = (b) => b.subarray(KV_ADDR, KV_ADDR + KV_SIZE);
+	const both = (b) => b.subarray(KV_ADDR, KV_CONT + KV_SIZE);	// the area and the continuation, one after the other
 	const f = decodeArea(file), r = decodeArea(radio);
-	const edited = !base || !sector(file).every((x, i) => x === sector(base)[i]);
+	const edited = !base || !both(file).every((x, i) => x === both(base)[i]);
 	if (r.state === "newer" || !edited || f.state !== "valid") {
-		sector(file).set(sector(radio));
+		both(file).set(both(radio));
 		return;
 	}
 	if (!base || r.state !== "valid") return;
@@ -296,5 +362,9 @@ export function areaForWrite(file, radio, base = null) {
 		if (sameBytes(getValue(was, key), now)) continue;
 		entries = now == null ? deleteValue(entries, key) : setValue(entries, key, now);
 	}
-	sector(file).set(encodeArea(entries, sector(radio)));
+	const out = radio.slice(KV_ADDR, KV_CONT + KV_SIZE);
+	const img = new Uint8Array(KV_CONT + KV_SIZE);
+	img.set(out, KV_ADDR);
+	putSectors(img, encodeSectors(entries, radio.subarray(KV_ADDR, KV_ADDR + KV_SIZE)));
+	both(file).set(both(img));
 }

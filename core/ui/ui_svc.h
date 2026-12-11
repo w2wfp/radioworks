@@ -48,7 +48,7 @@ extern radio_view_t ui_svc_view;
 #define UI_FEAT_ROAMING		(1u << 15)	// ui_svc_roam (DMR repeater roaming, the radio core)
 #define UI_FEAT_VIBRATE		(1u << 16)	// ui_svc_vibrate: CONFIG_VIBRATE and hal_power_t.vibrate
 #define UI_FEAT_VOLUME		(1u << 17)	// the volume is the radio's to set: no knob (radio_volume_soft), VOL key + Settings
-#define UI_FEAT_BCAST		(1u << 18)	// a broadcast FM receiver (radio_bcast_capable): its VFO step setting
+#define UI_FEAT_BCAST		(1u << 18)	// the broadcast band (CAP_BCAST_FM): the FM radio and its step setting
 #define UI_FEAT_ZONE_SHARE	(1u << 19)	// ui_svc_zone_* (zone sharing over DMR data, CONFIG_ZONE_SHARE)
 #define UI_FEAT_VOLUME_KNOB	(1u << 21)	// the MCU reads a volume knob (radio_volume_knob): Settings > Key lock > Knob when locked
 #define UI_FEAT_REF_TRIM	(1u << 20)	// a reference trim (hal_radio_t.ref_trim, radio/ref_trim.h): Freq trim setting
@@ -292,6 +292,25 @@ bool ui_svc_gps_sat(uint8_t i, ui_gps_sat_t *out);	// false past the last
 bool ui_svc_emergency(bool on);
 // Our own emergency is going (alarm, hot mic or in emergency until canceled): the key then cancels it
 bool ui_svc_emergency_active(void);
+
+// W2WFP paging (docs/spec/paging.md 5-6, CONFIG_PAGER). The alert: the two minute screen, ended early by OKAY, the home
+// or clear key, or the channel going away. The send: the pagers the Paging tab built, and the page itself
+#define UI_PAGE_SENT		0u	// the radio took it: it keys and sends
+#define UI_PAGE_NONE		1u	// no such pager
+#define UI_PAGE_RX_ONLY		2u	// the channel receives only: nothing goes out
+#define UI_PAGE_INHIBITED	3u	// the radio's TX inhibit is on
+#define UI_PAGE_NOT_FM		4u	// a page goes out on FM only in this build
+#define UI_PAGE_NO_TONE	5u	// no FM tone path on this board
+bool ui_svc_pager_active(void);
+uint32_t ui_svc_pager_left_ms(uint32_t now_ms);	// what is left of the two minutes
+void ui_svc_pager_dismiss(void);
+// The page heard: the pager's name, and the tones it was found by
+bool ui_svc_pager_last(char *name, uint8_t size, uint16_t *a_hz, uint16_t *b_hz);
+// The pagers the Paging tab built: how many, and one's name and tones
+uint8_t ui_svc_pager_count(void);
+bool ui_svc_pager_info(uint8_t i, char *name, uint8_t size, uint16_t *a_hz, uint16_t *a_ms, uint16_t *b_hz, uint16_t *b_ms);
+// Send pager i on the current channel: UI_PAGE_SENT, or why not
+uint8_t ui_svc_pager_send(uint8_t i);
 // dmr-ext: a new emergency alert heard becomes UI_EV_EMERGENCY (ok: an alarm, else a call); run from ui_svc_poll
 void ui_svc_emergency_poll(void);
 // The emergency screen was acknowledged: the received alert is dismissed (weak no-op without dmr-ext)
@@ -482,6 +501,9 @@ typedef enum {
 	// numbered tests name): Mic sensitivity MIC_SENS_*, Receive
 	// sensitivity RX_SENS_*, the speaker's and the microphone's EQ styles VOICE_EQ_* (radio/voice_audio.h)
 	UI_SET_W2_MIC_SENS, UI_SET_W2_RX_SENS, UI_SET_W2_EQ_RX, UI_SET_W2_EQ_TX,
+	// W2WFP (w2wfp.md 36.4): Mic gain for a mode of its own, 0-10 (settings_t.mic_gain_fm/-dmr/-nxdn/-p25); unset reads
+	// as the radio's Mic gain. The radio applies the mode's own when it keys a transmission on that mode's channel
+	UI_SET_MIC_GAIN_FM, UI_SET_MIC_GAIN_DMR, UI_SET_MIC_GAIN_NXDN, UI_SET_MIC_GAIN_P25,
 	UI_SET_COUNT
 } ui_setting_t;
 
@@ -494,6 +516,13 @@ enum {
 	UI_ACCENT_PURPLE, UI_ACCENT_PINK, UI_ACCENT_COUNT
 };
 int32_t ui_svc_setting_get(uint8_t id);
+// W2WFP FM radio (w2wfp.md 47): its presets and last station, kept on the radio in the codeplug's settings area (keys
+// 0x804C, 0x804D), never written by the CPS. Hz; the presets in order, at most UI_FMR_PRESETS_MAX; 0: none saved
+#define UI_FMR_PRESETS_MAX	20
+uint8_t ui_svc_fmr_presets(uint32_t *hz, uint8_t max);
+bool ui_svc_fmr_presets_set(const uint32_t *hz, uint8_t n);
+uint32_t ui_svc_fmr_last(void);
+void ui_svc_fmr_last_set(uint32_t hz);
 bool ui_svc_setting_set(uint8_t id, int32_t value);
 // The RAM table behind the stub (defaults until set): for the settings no package stores
 int32_t ui_svc_ram_get(uint8_t id);

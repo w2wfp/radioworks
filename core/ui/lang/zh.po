@@ -625,6 +625,11 @@ msgid "No actions here"
 msgstr "此处无操作"
 
 #: core/ui/ui_app.c
+msgctxt "PAGER_TOAST_CLEARED"
+msgid "Page cleared"
+msgstr "呼叫已清除"
+
+#: core/ui/ui_app.c
 msgctxt "EMERG_TOAST_ACKNOWLEDGED"
 msgid "Emergency acknowledged"
 msgstr "紧急呼叫已确认"
@@ -1444,6 +1449,81 @@ msgctxt "FIND_HINT"
 msgid "PTT talk  OK open  # more"
 msgstr "PTT 通话  OK 打开  # 更多"
 
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_TOAST_ALREADY_SAVED"
+msgid "Already a preset"
+msgstr "已是预设"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_TOAST_FULL"
+msgid "Presets full"
+msgstr "预设已满"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_TOAST_SAVED"
+msgid "Station saved"
+msgstr "电台已保存"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_TOAST_NOT_SAVED"
+msgid "Not saved"
+msgstr "未保存"
+
+#: core/ui/ui_fmradio.c core/ui/ui_menus.c
+msgctxt "TITLE_FM_RADIO"
+msgid "FM radio"
+msgstr "FM 收音机"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_BODY_PRESET"
+msgid "Preset "
+msgstr "预设 "
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_BODY_PAUSED"
+msgid "Paused"
+msgstr "已暂停"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_HINT_TYPING"
+msgid "OK tune  Back clear"
+msgstr "OK 调谐  返回 清除"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_HINT"
+msgid "Up Down tune  OK presets"
+msgstr "上下 调谐  OK 预设"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_TOAST_NOT_BCAST"
+msgid "Not an FM broadcast frequency"
+msgstr "不是 FM 广播频率"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_ROW_SAVE"
+msgid "Save this station"
+msgstr "保存此电台"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_VALUE_PLAYING"
+msgid "Playing"
+msgstr "正在播放"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_TOAST_REMOVED"
+msgid "Preset removed"
+msgstr "预设已删除"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_TITLE_PRESETS"
+msgid "Presets"
+msgstr "预设"
+
+#: core/ui/ui_fmradio.c
+msgctxt "FMR_HINT_PRESETS"
+msgid "OK tune  Hold OK remove"
+msgstr "OK 调谐  长按 OK 删除"
+
 #: core/ui/ui_gps.c
 msgctxt "GPS_TITLE_STATUS"
 msgid "Status"
@@ -1585,6 +1665,11 @@ msgid "Zones"
 msgstr "区域"
 
 #: core/ui/ui_menus.c
+msgctxt "TITLE_PAGER"
+msgid "Pager"
+msgstr "呼叫"
+
+#: core/ui/ui_menus.c
 msgctxt "HUB_VALUE_NEW"
 msgid " new"
 msgstr " 新建"
@@ -1600,9 +1685,9 @@ msgid "Channels: not in this build"
 msgstr "信道：本版本无"
 
 #: core/ui/ui_menus.c
-msgctxt "HINT_1_7_OPEN_BACK"
-msgid "1-7 open  Back"
-msgstr "1-7 打开  返回"
+msgctxt "HINT_1_8_OPEN_BACK"
+msgid "1-8 open  Back"
+msgstr "1-8 打开  返回"
 
 #: core/ui/ui_menus.c
 msgctxt "ACT_ROW_TALK_TO"
@@ -4150,6 +4235,26 @@ msgid "Mic AGC"
 msgstr "麦克风 AGC"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_MIC_GAIN_FM"
+msgid "Mic gain FM"
+msgstr "FM 麦克风增益"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_MIC_GAIN_DMR"
+msgid "Mic gain DMR"
+msgstr "DMR 麦克风增益"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_MIC_GAIN_NXDN"
+msgid "Mic gain NXDN"
+msgstr "NXDN 麦克风增益"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_MIC_GAIN_P25"
+msgid "Mic gain P25"
+msgstr "P25 麦克风增益"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_MIC_NOISE_REDUCTION"
 msgid "Mic noise reduction"
 msgstr "麦克风降噪"
@@ -4690,6 +4795,46 @@ msgid "Edit scan lists in qdmr"
 msgstr "在 qdmr 中编辑扫描列表"
 
 #: core/ui/ui_menus.c
+msgctxt "PAGER_ROW_NONE"
+msgid "Pager"
+msgstr "呼叫"
+
+#: core/ui/ui_menus.c
+msgctxt "PAGER_ROW_CONFIRM"
+msgid "OK again to send"
+msgstr "再按 OK 发送"
+
+#: core/ui/ui_menus.c
+msgctxt "PAGER_TOAST_NONE"
+msgid "No pagers: build them in the CPS"
+msgstr "无呼叫：请在 CPS 中设置"
+
+#: core/ui/ui_menus.c
+msgctxt "PAGER_TOAST_SENT"
+msgid "Page sent"
+msgstr "呼叫已发送"
+
+#: core/ui/ui_menus.c
+msgctxt "PAGER_TOAST_RX_ONLY"
+msgid "Receive only: no page"
+msgstr "仅接收：不能呼叫"
+
+#: core/ui/ui_menus.c
+msgctxt "PAGER_TOAST_INHIBITED"
+msgid "TX inhibited"
+msgstr "禁止发射"
+
+#: core/ui/ui_menus.c
+msgctxt "PAGER_TOAST_NOT_FM"
+msgid "A page goes out on FM"
+msgstr "呼叫只在 FM 发出"
+
+#: core/ui/ui_menus.c
+msgctxt "PAGER_SEND_HINT"
+msgid "OK twice to send  Back"
+msgstr "按两次 OK 发送  返回"
+
+#: core/ui/ui_menus.c
 msgctxt "LANG_VALUE_IN_USE"
 msgid "In use"
 msgstr "使用中"
@@ -4913,6 +5058,11 @@ msgstr "扫描"
 msgctxt "TOP_CHIP_ROAM"
 msgid "ROAM"
 msgstr "漫游"
+
+#: core/ui/ui_screens.c
+msgctxt "SPLASH_BODY_CRASHED"
+msgid "Restarted after a crash"
+msgstr "崩溃后已重启"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_HUNT"
@@ -5613,6 +5763,21 @@ msgstr "紧急呼叫"
 msgctxt "EMERG_HINT"
 msgid "OK acknowledge  Back hide"
 msgstr "OK 确认  返回 隐藏"
+
+#: core/ui/ui_screens.c
+msgctxt "PAGER_WORD"
+msgid "PAGE"
+msgstr "呼叫"
+
+#: core/ui/ui_screens.c
+msgctxt "PAGER_NO_NAME"
+msgid "Page heard"
+msgstr "收到呼叫"
+
+#: core/ui/ui_screens.c
+msgctxt "PAGER_HINT"
+msgid "OK or Back ends it"
+msgstr "OK 或返回键结束"
 
 #: core/ui/ui_screens.c
 msgctxt "VOL_LABEL_SHORT"

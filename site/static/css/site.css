@@ -558,13 +558,73 @@ dialog.beta-notice .confirm-actions { position: sticky; bottom: calc(-1 * var(--
 .kit-line .actions { margin: var(--space-2) 0 0; align-items: center; }
 .kit-error { color: var(--bad); }
 
-/* codeplug editor (static/js/editor/): toolbar, tabs, the table, forms */
+/* codeplug editor (static/js/editor/): the program's frame (menu bar, icon bar, categories, work area, the two bottom
+   panes), the table and the forms. Its own look: a desk program, not a page of the site. */
 .page-codeplug .wrap { max-width: 1400px; }
-.editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
-.ed-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
-.ed-toolbar { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: center; }
-.ed-group { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
-.ed-status { text-align: end; }
+.editor { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius);
+	overflow: hidden; background: var(--surface); }
+.ed-appbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4);
+	padding: var(--space-2) var(--space-4); background: var(--surface-2); border-bottom: 1px solid var(--border); }
+.ed-brand { display: flex; align-items: center; gap: var(--space-2); font-weight: 700; }
+.ed-brand-mark { display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 6px;
+	background: var(--accent); color: #fff; font-size: 0.68rem; letter-spacing: 0.02em; }
+.ed-badge { font-size: var(--text-xs); font-weight: 600; color: var(--muted); border: 1px solid var(--border);
+	border-radius: 999px; padding: 0 0.5em; }
+.ed-menubar { display: flex; align-items: center; gap: var(--space-1); }
+.ed-topmenu > summary { display: inline-block; padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm);
+	cursor: pointer; font-size: var(--text-sm); }
+.ed-topmenu > summary:hover, .ed-topmenu[open] > summary { background: var(--surface); }
+.ed-conn { margin-left: auto; display: inline-flex; align-items: center; gap: 0.5em; font-size: var(--text-sm); color: var(--muted); }
+.ed-conn-dot { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--muted); opacity: 0.5; }
+.ed-conn-on { color: var(--text); }
+.ed-conn-on .ed-conn-dot { background: var(--ok); opacity: 1; }
+.ed-iconbar { display: flex; align-items: stretch; gap: var(--space-1); padding: var(--space-2) var(--space-3);
+	border-bottom: 1px solid var(--border); background: var(--bg); }
+.ed-tool { display: grid; justify-items: center; gap: 2px; min-width: 4.25rem; padding: var(--space-2) var(--space-3);
+	font: inherit; font-size: var(--text-xs); color: var(--text); background: none; border: 1px solid transparent;
+	border-radius: var(--radius-sm); cursor: pointer; }
+.ed-tool > span { white-space: nowrap; }
+.ed-tool:hover:not(:disabled) { background: var(--surface-2); border-color: var(--border); }
+.ed-tool:disabled { color: var(--muted); opacity: 0.5; cursor: default; }
+.ed-tool-main { color: var(--accent); }
+.ed-tool-sep { width: 1px; background: var(--border); margin: var(--space-1) var(--space-2); }
+.ed-tool-menu { position: relative; }
+.ed-tool-menu > summary { list-style: none; }
+.ed-tool-menu > summary::-webkit-details-marker { display: none; }
+.ed-shell { display: grid; grid-template-columns: 14.5rem minmax(0, 1fr); }
+.ed-side { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3); overflow: auto;
+	max-height: calc(100vh - 8rem); background: var(--surface-2); border-right: 1px solid var(--border); }
+.ed-side h2 { margin: 0; font-size: var(--text-sm); text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.ed-nav-group h3 { margin: 0 0 var(--space-1); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.ed-nav-items { display: grid; gap: 2px; }
+.ed-nav-items button { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); font: inherit;
+	font-size: var(--text-sm); text-align: left; color: var(--text); background: none; border: 0;
+	border-radius: var(--radius-sm); padding: var(--space-1) var(--space-2); cursor: pointer; }
+.ed-nav-items button:hover { background: var(--surface); }
+.ed-nav-items button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.ed-nav-items button.has-errors { color: var(--bad); }
+.ed-nav-foot { margin-top: auto; padding-top: var(--space-2); border-top: 1px solid var(--border); }
+.ed-main { display: flex; flex-direction: column; min-width: 0; padding: var(--space-3) var(--space-4) var(--space-4); }
+.ed-crumb { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-2);
+	font-size: var(--text-sm); color: var(--muted); }
+.ed-crumb-here { color: var(--text); }
+.ed-page { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); }
+.ed-page h1 { margin: 0; font-size: 1.35rem; }
+.ed-page-text p { margin: var(--space-1) 0 0; }
+.ed-chip { padding: 0.3em 0.8em; border-radius: 999px; background: var(--accent-soft); color: var(--accent);
+	font-size: var(--text-xs); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
+.ed-dock { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); border-top: 1px solid var(--border);
+	background: var(--surface-2); }
+.ed-dock-pane { padding: var(--space-2) var(--space-4); }
+.ed-dock-pane + .ed-dock-pane { border-left: 1px solid var(--border); }
+.ed-dock-pane h2 { margin: 0 0 var(--space-1); font-size: var(--text-xs); text-transform: uppercase;
+	letter-spacing: 0.05em; color: var(--muted); }
+.ed-dock-pane p { margin: 0; }
+.ed-statusbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3);
+	padding: var(--space-2) var(--space-4); border-top: 1px solid var(--border); background: var(--surface-2);
+	font-size: var(--text-xs); color: var(--muted); }
+.ed-status-right { display: inline-flex; gap: var(--space-2); }
+.ed-status { text-align: start; }
 .ed-messages .notice { position: relative; padding-right: var(--space-7); margin: 0; }
 .ed-dismiss { position: absolute; top: var(--space-1); right: var(--space-1); }
 .ed-menu { position: relative; }
@@ -735,6 +795,12 @@ body > .ts-dropdown { font-size: var(--text-sm); z-index: 60; }
 .members input[type="search"] { width: 100%; margin-bottom: var(--space-1); }
 .members-list { width: 100%; font: inherit; font-size: var(--text-sm); }
 .members-actions { display: grid; gap: var(--space-2); align-self: center; }
+@media (max-width: 900px) {
+	.ed-shell { grid-template-columns: minmax(0, 1fr); }
+	.ed-side { max-height: none; border-right: 0; border-bottom: 1px solid var(--border); }
+	.ed-dock { grid-template-columns: minmax(0, 1fr); }
+	.ed-dock-pane + .ed-dock-pane { border-left: 0; border-top: 1px solid var(--border); }
+}
 @media (max-width: 640px) { .members { grid-template-columns: 1fr; } .ed-status { text-align: start; } }
 
 /* glossary terms in the docs (site.js turns the title into a popover) */
@@ -748,7 +814,9 @@ abbr.gl:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; bo
 /* W2WFP: the KPG-style System/Personality and Zone/Channel screens (editor/kpg.js) */
 .w2-kpg { display: flex; gap: var(--space-4); align-items: flex-start; flex-wrap: wrap; }
 .w2-col { flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-3); }
-.w2-col.w2-narrow { flex: 0 1 300px; }
+.w2-col.w2-narrow { flex: 1 1 30rem; max-width: 34rem; }
+/* the pages' table scrolls inside its column rather than running over the sections beside it */
+.w2-list-scroll { overflow-x: auto; }
 .w2-list { width: 100%; border-collapse: collapse; font-size: 0.95em; }
 .w2-list th, .w2-list td { border: 1px solid var(--line, #ccc); padding: 4px 8px; text-align: left; white-space: nowrap; }
 .w2-list th { background: var(--surface-2, #eee); }
@@ -759,6 +827,10 @@ abbr.gl:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; bo
 .w2-btns { display: flex; gap: var(--space-2); flex-wrap: wrap; }
 .w2-box { border: 1px solid var(--line, #ccc); border-radius: 8px; padding: var(--space-3); }
 .w2-box h4 { margin: 0 0 var(--space-2); }
+/* a tone of the alert sound: its name, its frequency and its length on one line (editor/paging.js) */
+.w2-alert-tone { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.w2-alert-tone label { min-width: 4.5rem; }
+.w2-alert-tone input[type="number"] { width: 7rem; }
 .w2-info { display: grid; grid-template-columns: max-content 1fr; gap: 2px var(--space-4); margin: 0 0 var(--space-3); }
 .w2-info dt { color: var(--muted, #666); }
 .w2-info dd { margin: 0; }
@@ -770,6 +842,10 @@ abbr.gl:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; bo
 .w2-rr-paste { width: 100%; min-width: min(640px, 80vw); font: 12px/1.35 ui-monospace, Consolas, monospace; white-space: pre; }
 .w2-rr-sys p { margin: 0.2rem 0; }
 .w2-rr-sys p.notice { margin: 0.4rem 0; }
+.w2-rr-cats p { margin: 0.4rem 0 0.2rem; }
+.w2-rr-cats .linkish { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }
+.w2-rr-cat-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0.15rem 1rem; max-height: 12rem;
+	overflow: auto; border: 1px solid var(--line, #ddd); border-radius: 4px; padding: 0.4rem 0.6rem; }
 /* W2WFP: the Talkgroups and Contacts trees (editor/talkgroups.js, w2wfp.md 37) */
 .w2-tree-rows { display: flex; flex-direction: column; gap: 2px; }
 .w2-tree-row { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; font: inherit; padding: 5px 8px;
@@ -783,9 +859,15 @@ abbr.gl:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; bo
 .w2-ico-item { width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid currentColor; opacity: 0.6; margin: 0 3px; }
 .w2-tree-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .w2-tree-count { margin-left: auto; font-size: 0.85em; opacity: 0.75; }
+/* W2WFP: a contact row and the box that ticks it for a bulk delete (the Talkgroups and Contacts trees) */
+.w2-tree-line { display: flex; align-items: center; gap: 4px; }
+.w2-tree-line .w2-tree-row { flex: 1 1 auto; min-width: 0; }
+.w2-tree-check { flex: none; margin: 0 0 0 6px; }
+.w2-bulk { align-items: center; }
 .w2-tree-empty { margin: 4px 0 0 2rem; }
 .w2-pill { font-size: 0.72em; font-weight: 700; padding: 1px 6px; border-radius: 4px; color: #0d1117; }
 .w2-pill-dmr { background: #79c0ff; } .w2-pill-p25 { background: #d2a8ff; } .w2-pill-nxdn { background: #7ee787; }
+.w2-pill-mdc { background: #ffa657; }
 .w2-scroll { overflow-x: auto; }
 /* W2WFP: a fold of checkboxes (a radio's zones, a group's systems) */
 .w2-multi { position: relative; min-width: 9rem; }

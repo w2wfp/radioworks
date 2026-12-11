@@ -472,7 +472,9 @@ static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *tone)
 #if CONFIG_AM_RX
 // Air band AM (docs/spec/airband-and-broadcast.md 3.3, hardware-dm32.md 8.7): FM receive with the FD6818's AM set-up
 // (its narrowest filter, the AF output on the AM demodulator, the gain loop). The speaker plays that output straight,
-// as in FM receive (speaker_source); no sub-audio. The 108-136 MHz signal comes in through the VHF LNA
+// as in FM receive (speaker_source); no sub-audio. The 108-137 MHz signal comes in through the VHF LNA. Set-up B (the
+// newer RF section) is refused, as it was before 1.8.0: 1.8.0 took AM there on the strength of its FM word in 0x47 alone
+// and a user's air band went silent, so the air band is FM receive on that section until AM is heard on one
 static bool rx_am(uint32_t hz, radio_bw_t bw)
 {
 	return rx_tune(hz, bw, NULL, true, false);

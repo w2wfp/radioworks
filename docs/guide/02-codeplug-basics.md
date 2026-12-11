@@ -5,7 +5,7 @@
 
 [Guide home](README.md) · Back: [Getting started](01-getting-started.md) · Next: [FM](03-fm.md)
 
-RadioWorks programs like a Kenwood. If you have used KPG-D1, it will feel familiar. If you have only used a Baofeng
+RadioWorks programs the way a commercial radio's CPS does. If you have used a KPG-style CPS, it will feel familiar. If you have only used a Baofeng
 or TYT CPS, read this page first. It saves a lot of confusion.
 
 ## The big idea: systems, then channels, then zones
@@ -17,7 +17,7 @@ You build a codeplug in three layers:
    system: time-out timer, squelch, the talkgroups it scans, the radio ID.
 2. **Channels** live inside a system. A channel is one frequency set up one way: receive and transmit frequencies,
    tones or codes, power, and who it talks to.
-3. **Zones** are what you see on the radio. A zone is a list of up to 80 channels you switch between with the channel
+3. **Zones** are what you see on the radio. A zone is a list of up to 100 channels you switch between with the channel
    knob. A zone can mix channels from any system and any mode.
 
 A channel can sit in more than one zone. Change it once in its system, and every zone that uses it changes too.

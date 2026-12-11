@@ -147,7 +147,7 @@ static void update_focus_target(void)
 		ui_svc_focus_target(0, false);
 }
 
-#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE
+#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_BCAST_FM
 // Screens from the top down to stack level `from` leave the stack: each runs its leave hook (the backlight tests give
 // the light back)
 static void left(uint8_t from)
@@ -1726,6 +1726,10 @@ bool ui_diag_key(const input_event_t *ev)
 	}
 	if (ev->action == ACT_BACK || ev->action == ACT_SELECT)
 		return false;
+	// A held digit: the board's bench checks (board.diag_key), before the digits' own use below
+	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 && ev->gesture == GESTURE_LONG && board.diag_key != NULL &&
+	    board.diag_key((uint8_t)(ev->action - ACT_DIGIT_0)))
+		return true;
 	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 && !view->vfo)
 		return false;	// no Find from here
 	return ui_home_key(ev);	// channel, VFO digits and side keys still work underneath (bench checks)
@@ -1781,6 +1785,32 @@ bool ui_incoming_call_key(const input_event_t *ev)
 	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS)
 		ui_svc_t3_reject();
 	return true;
+}
+#endif
+
+#if CONFIG_PAGER
+// W2WFP (docs/spec/paging.md 5): the page heard, and the keys that end it. OKAY, the home key or the clear key all
+// clear it, whichever the board has
+void ui_pager_draw(void)
+{
+	static char name[20];
+	uint16_t a = 0, b = 0;
+	ui_svc_pager_last(name, sizeof name, &a, &b);
+	ui_draw_pager(view, &ui_st, name, a, b, ui_svc_pager_left_ms(now));
+}
+
+bool ui_pager_key(const input_event_t *ev)
+{
+	if (ev->gesture != GESTURE_PRESS) {
+		return false;
+	}
+	if (ev->action == ACT_SELECT || ev->action == ACT_BACK) {
+		ui_svc_pager_dismiss();
+		ui_pop();
+		ui_toast(TR(PAGER_TOAST_CLEARED, "Page cleared"));
+		return true;
+	}
+	return false;
 }
 #endif
 
@@ -1992,6 +2022,10 @@ void ui_app_init(void)
 	view = &view_none;
 	memset(&ui_st, 0, sizeof ui_st);
 	ui_st.volbar = -1;
+#if CONFIG_W2_STYLES && !CONFIG_W2_STYLE_STANDARD
+	ui_st.w2_style = ui_w2_style_valid(UI_W2_STYLE_STANDARD);	// no Standard even before the codeplug's keys
+	ui_style_set(ui_st.w2_style);
+#endif
 #if CONFIG_VOLUME_BAR
 	knob_seen = -1;
 #endif
@@ -2087,7 +2121,7 @@ void ui_apply_setting(uint8_t id, int32_t v)
 	case UI_SET_W2_TG: ui_st.w2_tg = (uint8_t)(v >= 0 && v <= 2 ? v : 0); break;
 #if CONFIG_W2_STYLES
 	case UI_SET_W2_STYLE:
-		ui_st.w2_style = (uint8_t)(v >= 0 && v < UI_W2_STYLE_COUNT ? v : 0);
+		ui_st.w2_style = ui_w2_style_valid(v);
 		ui_style_set(ui_st.w2_style);	// the menus follow (w2wfp.md 33)
 		break;
 	case UI_SET_W2_UTC_OFF: ui_st.w2_utc_off = (int8_t)(v >= -12 && v <= 14 ? v : 0); break;
@@ -2566,6 +2600,22 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 #endif
 	ui_svc_poll();
 	ui_svc_keys_poll();
+#if CONFIG_PAGER
+	// W2WFP: a page heard holds the display for its two minutes, cleared early by OKAY or Back (paging.md 5). The flash
+	// needs a frame every 400 ms, whoever else is drawing
+	if (ui_svc_pager_active()) {
+		if (stack[sp].scr != SCR_PAGER) {
+			ui_push(SCR_PAGER, 0);
+		}
+		static uint32_t pager_flash_ms;
+		if ((uint32_t)(now_ms - pager_flash_ms) >= 400u) {
+			pager_flash_ms = now_ms;
+			ui_dirty();
+		}
+	} else if (stack[sp].scr == SCR_PAGER) {
+		ui_pop();
+	}
+#endif
 #if CONFIG_DMR
 	ui_svc_w2_ts_learned(v->dmr.ts_learn_seq, v->dmr.ts_learn_ch, v->dmr.ts_learn_ts);	// W2WFP Auto timeslot
 #endif

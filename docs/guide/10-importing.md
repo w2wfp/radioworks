@@ -5,8 +5,8 @@
 
 [Guide home](README.md) · Back: [Audio](09-audio.md) · Next: [Troubleshooting](11-troubleshooting.md)
 
-Typing in a whole county by hand takes hours. The CPS can build channels, zones, talkgroups and even a P25 trunked
-system from a page you copy off RadioReference.com.
+Typing in a whole county by hand takes hours. The CPS can build channels, zones, talkgroups and even a P25, DMR
+Tier III or Capacity Plus trunked system from a page you copy off RadioReference.com.
 
 Click **EZ Importer…** on the **Mode/Channel**, **Zone**, **Talkgroups** or **Contacts** tab. It takes a RadioReference
 page or CSV, or your own spreadsheet (see [Your own spreadsheet](#your-own-spreadsheet)).
@@ -29,7 +29,7 @@ What comes in:
 | `CC 1` | A DMR channel |
 | `RAN 5` | An NXDN channel |
 | FM, FMN, DMR, P25, NXDN48, NXDN96 | The mode and bandwidth |
-| AM, P25 Phase II and others | Skipped and counted |
+| AM, and modes this radio can't use | Skipped and counted |
 
 **Transmit:** a channel can transmit only if RadioReference tags it **Ham** and both frequencies are in a ham band (not
 420-430 MHz). Everything else comes in **receive only**.
@@ -42,7 +42,7 @@ You can also open a **CSV file** downloaded from RadioReference.
 2. Press **Ctrl+A** then **Ctrl+C** to copy the **whole page**.
 3. In the CPS, click **EZ Importer…** and paste.
 4. The preview shows the system name, WACN, System ID, the sites and control channels, the talkgroups, and warnings
-   (Phase II, encrypted).
+   (Phase II talkgroups skipped, encrypted ones).
 5. Click **Import**.
 
 The CPS makes:
@@ -55,7 +55,39 @@ The CPS makes:
 Import the same system again later and it is **updated**, not doubled: new talkgroups are added, and the ones you
 already have are left alone.
 
+**Phase II.** The radio hears Phase 1 (FDMA) voice only. RadioReference's page type doesn't decide what a system really
+carries: each talkgroup's mode does. A **D** talkgroup is Phase 1 and comes in; a **T** (TDMA) talkgroup is Phase 2, can't
+be heard, and is left out and counted. A Phase II system often carries both, so its D talkgroups still work. A system
+whose every talkgroup is T is refused: nothing of it could be heard.
+
 **Skip encrypted talkgroups** is on by default. You can't hear them anyway.
+
+## A DMR Tier III trunked system
+
+1. Open the DMR system's page on RadioReference (System Type **DMR Tier 3** or **DMR Tier 3 Capacity Max**).
+2. **Ctrl+A**, **Ctrl+C**, then paste it in the **EZ Importer** and click **Import**.
+
+It makes a **DMR Trunked** system, listen only, with its sites' control channels and a receive-only channel per talkgroup.
+RadioReference's system page doesn't say the network's ID, the sites' color codes or their channel numbers, so the
+system is set to **Learn the system from the air**: the radio takes the first site it hears and learns the channel
+numbers from it. That is what a scanner does; it stays listen only.
+
+RadioReference's DMR **Connect Plus** systems and Hytera **XPT** are a different control channel again, and are refused
+with the type named.
+
+## A DMR Capacity Plus site
+
+1. Open the system's page on RadioReference (System Type **DMR Capacity Plus** or **Linked Capacity Plus**).
+2. **Ctrl+A**, **Ctrl+C**, then paste it in the **EZ Importer** and click **Import**.
+
+It makes a **Capacity Plus** system, listen only: the site's frequencies become its repeaters, taken in pairs (the first
+frequency a repeater's receive side, the next its transmit side), and one receive-only channel per talkgroup. The radio
+finds the site's rest channel, moves with it and plays the calls of the talkgroups it was given. It never registers,
+affiliates or transmits, so the site does not know it is there.
+
+RadioReference's site table doesn't say the repeaters' color codes, so the system accepts any of them. Capacity Plus
+talkgroups are 8 bits wide: a talkgroup numbered above 255 can't be followed, and the **Problems** tab says so instead
+of keeping the wrong group.
 
 ## Talkgroups only
 
@@ -85,7 +117,7 @@ the rows are added.
 
 ## Size limits
 
-The radio holds 1024 channels, 1024 contacts and 68 zones, and trunked sites and talkgroups share a 4 KB settings area.
+The radio holds 1024 channels, 1024 contacts and 68 zones, and trunked sites and talkgroups share an 8 KB settings area (about 500 talkgroups).
 A very large system may not fit whole. The preview warns you first. The import never fails: it leaves out the last
 talkgroups and tells you how many.
 

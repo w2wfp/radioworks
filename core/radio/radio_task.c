@@ -8,6 +8,7 @@
 #include "radio/radio.h"
 #include "radio/radio_sm.h"
 #include "radio/radio_trunk.h"
+#include "board.h"	// board.input: the safe start key
 #include "hal_time.h"
 #include "config.h"
 #if CONFIG_HOTSPOT
@@ -34,6 +35,9 @@
 #endif
 #if CONFIG_ZONE_WRITE
 #include "codeplug/zone_edit.h"
+#endif
+#if CONFIG_CRASH_LOG
+#include "crash/crash.h"	// a crash that repeated: the safe start (radio_sm.h RADIO_SAFE_AFTER_CRASHES)
 #endif
 #if CONFIG_AIR_RAW
 #include "debuglink/debuglink_air.h"
@@ -389,6 +393,21 @@ void radio_core_start(void)
 	// them. Here, not in radio_sm_init: its frame isn't live under the settings save down to the flash driver
 	zone_edit_settle();
 #endif
+	// A crash that repeated, of this build and not looked at yet: the radio starts in safe mode (crash-log.md). Before
+	// radio_sm_init, because what the init restores is what crashes it: the saved channel and VFO. The crash is still on
+	// screen, and the saved position is left alone until the radio saves one of its own
+	bool boot_safe = false;
+#if CONFIG_CRASH_LOG
+	const crash_record_t *crash_rec = crash_last();
+	boot_safe = crash_rec != NULL && !(crash_rec->flags & CRASH_F_RAN) &&
+		    crash_rec->count >= RADIO_SAFE_AFTER_CRASHES;
+#endif
+	// The safe start key held at power-on (radio_boot_key_safe): read here, before the input task runs, since this is
+	// the radio's start (app.c: the board's input is set up before radio_core_start). A rescue that needs no record
+	if (board.input != NULL && board.input->scan != NULL && radio_boot_key_safe(board.input->scan())) {
+		boot_safe = true;
+	}
+	radio_sm_boot_safe(boot_safe);
 	radio_sm_init(&sm, hal_millis());
 #if CONFIG_DMR
 	dmr_call_set_wake(wake);
@@ -644,6 +663,8 @@ radio_vfo_copy_t radio_req_vfo_copy_checked(void)
 	return r;
 }
 void radio_req_vfo_set(uint32_t hz) { post(RREQ_VFO_SET, (int32_t)hz, 0); }
+void radio_req_fmr(uint32_t hz) { post(RREQ_FMR, (int32_t)hz, pdMS_TO_TICKS(50)); }	// an end must not be lost
+void radio_req_fmr_step(int8_t dir) { post(RREQ_FMR_STEP, dir, 0); }
 void radio_req_vfo_tx(uint32_t hz) { post(RREQ_VFO_TX, (int32_t)hz, 0); }
 void radio_req_vfo_step_size(uint32_t hz) { post(RREQ_VFO_STEP_SIZE, (int32_t)hz, 0); }
 // PTT and monitor edges must not be lost (a lost release would keep transmitting until the time-out)
@@ -770,6 +791,12 @@ bool radio_dtmf_ready(void)
 // A lost key up would hold the tone until PTT is released: wait a little for room, as PTT does. Without CONFIG_DTMF
 // the radio core drops it
 void radio_req_dtmf(char digit, bool down) { post(RREQ_DTMF, (uint8_t)digit | (down ? 0x100 : 0), pdMS_TO_TICKS(50)); }
+
+// W2WFP: a page (docs/spec/paging.md 6), its two tones packed into the request's two arguments
+void radio_req_page(uint16_t a_hz, uint16_t a_ms, uint16_t b_hz, uint16_t b_ms)
+{
+	post_pair(RREQ_PAGE, (int32_t)((uint32_t)a_hz << 16 | a_ms), (int32_t)((uint32_t)b_hz << 16 | b_ms), pdMS_TO_TICKS(50));
+}
 
 void radio_req_dual(const radio_dual_ref_t ref[2], uint8_t sel)
 {

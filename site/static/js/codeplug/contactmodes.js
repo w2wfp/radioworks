@@ -6,47 +6,77 @@
 // (other tools read those as they always did):
 //   0x8025 contact n's mode in bits 2(n-1)..2(n-1)+1 of the bytes (four contacts a byte, low bits first): 0 any,
 //          1 DMR, 2 NXDN, 3 P25; cut after the last byte that isn't 0, absent when every contact is any
-// In the model: each contact's c.mode ("dmr", "nxdn", "p25"; absent, or "any", is any mode)
+// In the model: each contact's c.mode ("dmr", "nxdn", "p25", "mdc"; absent, or "any", is any mode)
+//   0x8043 contact n - 1 is 1 for an MDC-1200 contact (an FM channel's unit ID, 0001-FFFF), 0 otherwise: the two
+//           bits above hold four modes already, so MDC has a key of its own; cut after the last byte that isn't 0
 
 import { decodeArea, getValue, setValue, deleteValue, dedupe, putArea } from "./kv.js";
 
 export const KEY_CONTACT_MODE = 0x8025;
 export const MODES = ["any", "dmr", "nxdn", "p25"];
-// The IDs each mode's calls carry: [unit, group] ranges (NXDN: 1-65519 units, 65535 is All Call; P25 groups are 16-bit)
+// W2WFP (mdc1200.md 3): a contact that names an MDC-1200 unit, the ID an FM channel's burst carries. The four modes
+// above fill the two bits, so MDC contacts are a key of their own, a byte a contact
+export const KEY_CONTACT_MDC = 0x8043;
+// The modes the editor offers, and the ones the two-bit key packs. MDC 1200 is not one of them (mdc1200.md 2): an MDC
+// unit ID is not a digital call's contact, and it is made in the Contacts tab's own MDC-1200 section, so the tree and
+// the mode lists leave it out ("mdc" is still what a contact of that kind holds)
+export const MODE_CHOICES = [...MODES];
+// The IDs each mode's calls carry: [unit, group] ranges (NXDN: 1-65519 units, 65535 is All Call; P25 groups are 16-bit;
+// an MDC unit ID is four hexadecimal digits)
 export const ID_RANGES = {
 	any: { private: [1, 0xFFFFFF], group: [1, 0xFFFFFF] },
 	dmr: { private: [1, 0xFFFFFF], group: [1, 0xFFFFFF] },
 	nxdn: { private: [1, 65519], group: [1, 65535] },
 	p25: { private: [1, 0xFFFFFF], group: [1, 65535] },
+	mdc: { private: [1, 0xFFFF], group: [1, 0xFFFF] },
 };
 
 export function decodeContactModes(m, b) {
-	const v = getValue(decodeArea(b).entries, KEY_CONTACT_MODE);
+	const entries = decodeArea(b).entries;
+	const v = getValue(entries, KEY_CONTACT_MODE);
+	const mdc = getValue(entries, KEY_CONTACT_MDC);
 	for (const c of m.contacts) {
 		const i = (c.number ?? 0) - 1;
+		if (i >= 0 && mdc && mdc[i]) {
+			c.mode = "mdc";	// an MDC unit ID, not a digital call's ID: the radio never names a call with one
+			continue;
+		}
 		const md = v && i >= 0 && i >> 2 < v.length ? MODES[(v[i >> 2] >> (2 * (i & 3))) & 3] : "any";
 		if (md !== "any") c.mode = md;	// any is the field left out, as a contact from anywhere else has it
 	}
+}
+
+// One of these keys as bytes, cut after the last that isn't 0, written or deleted only when it differs from the image's
+function putBytes(b, key, want) {
+	const area = decodeArea(b);
+	if (area.state === "newer") return;
+	const have = getValue(area.entries, key);
+	if ((have == null && !want) || (have && want && have.length === want.length && have.every((x, j) => x === want[j]))) return;
+	const entries = dedupe(area.entries);
+	putArea(b, want ? setValue(entries, key, want) : deleteValue(entries, key));
 }
 
 // After the contacts have numbers
 export function encodeContactModes(m, b) {
 	const bytes = new Uint8Array(256);
 	let hi = 0;
+	const mdc = new Uint8Array(1024);
+	let mdcHi = 0;
 	for (const c of m.contacts) {
-		const k = MODES.indexOf(c.mode ?? "any");
-		if (!c.number || k <= 0) continue;
+		if (!c.number) continue;
 		const i = c.number - 1;
+		if (c.mode === "mdc") {
+			mdc[i] = 1;
+			mdcHi = Math.max(mdcHi, c.number);
+			continue;
+		}
+		const k = MODES.indexOf(c.mode ?? "any");
+		if (k <= 0) continue;
 		bytes[i >> 2] |= k << (2 * (i & 3));
 		hi = Math.max(hi, (i >> 2) + 1);
 	}
-	const area = decodeArea(b);
-	if (area.state === "newer") return;
-	const have = getValue(area.entries, KEY_CONTACT_MODE);
-	const want = hi ? bytes.slice(0, hi) : null;
-	if ((have == null && want == null) || (have && want && have.length === want.length && have.every((x, j) => x === want[j]))) return;
-	const entries = dedupe(area.entries);
-	putArea(b, want == null ? deleteValue(entries, KEY_CONTACT_MODE) : setValue(entries, KEY_CONTACT_MODE, want));
+	putBytes(b, KEY_CONTACT_MODE, hi ? bytes.slice(0, hi) : null);
+	putBytes(b, KEY_CONTACT_MDC, mdcHi ? mdc.slice(0, mdcHi) : null);
 }
 
 // A contact's ID is out of its mode's range: the range, else null
@@ -81,13 +111,7 @@ export function encodeContactSystems(m, b) {
 		bytes[c.number - 1] = s.number;
 		hi = Math.max(hi, c.number);
 	}
-	const area = decodeArea(b);
-	if (area.state === "newer") return;
-	const have = getValue(area.entries, KEY_CONTACT_SYS);
-	const want = hi ? bytes.slice(0, hi) : null;
-	if ((have == null && want == null) || (have && want && have.length === want.length && have.every((x, j) => x === want[j]))) return;
-	const entries = dedupe(area.entries);
-	putArea(b, want == null ? deleteValue(entries, KEY_CONTACT_SYS) : setValue(entries, KEY_CONTACT_SYS, want));
+	putBytes(b, KEY_CONTACT_SYS, hi ? bytes.slice(0, hi) : null);
 }
 
 // W2WFP (w2wfp.md 38): a contact's color, the band Modern's RX screen takes for its calls. Kept in the settings area:
@@ -129,11 +153,5 @@ export function colorEntries(m) {
 
 export function encodeContactColors(m, b) {
 	const list = colorEntries(m);
-	const want = list.length ? Uint8Array.from(list.flatMap((e) => [e.id & 0xFF, (e.id >> 8) & 0xFF, (e.id >> 16) & 0xFF, (e.group ? 0x80 : 0) | e.n])) : null;
-	const area = decodeArea(b);
-	if (area.state === "newer") return;
-	const have = getValue(area.entries, KEY_CONTACT_COLOR);
-	if ((have == null && want == null) || (have && want && have.length === want.length && have.every((x, j) => x === want[j]))) return;
-	const entries = dedupe(area.entries);
-	putArea(b, want == null ? deleteValue(entries, KEY_CONTACT_COLOR) : setValue(entries, KEY_CONTACT_COLOR, want));
+	putBytes(b, KEY_CONTACT_COLOR, list.length ? Uint8Array.from(list.flatMap((e) => [e.id & 0xFF, (e.id >> 8) & 0xFF, (e.id >> 16) & 0xFF, (e.group ? 0x80 : 0) | e.n])) : null);
 }

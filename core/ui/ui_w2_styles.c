@@ -243,6 +243,23 @@ static void tac_bars(int x, int y, int h, uint8_t bars, color_t ink)
 }
 
 // The info line under the lower rule: what is happening, else the channel's identity (full) or the last caller (simple)
+// A note (ui_w2_facts_t.note) centered in capitals: a refusal or problem boxed, a state plain
+static void tac_note(const font_t *ft, int y, const ui_w2_facts_t *f, const w2_pal_t *p)
+{
+	char line[40], fit[40];
+	int w = gfx_width();
+
+	strncpy(line, f->note, sizeof line - 1);
+	line[sizeof line - 1] = '\0';
+	upper(line);
+	gfx_text_fit(ft, line, w - 8, fit, sizeof fit);
+	int tw = gfx_text_width(ft, fit);
+	if (f->note_warn)
+		boxed(ft, (w - tw - 6) / 2, y - 1, fit, p->ink);
+	else
+		gfx_text(ft, (w - tw) / 2, y, fit, p->ink);
+}
+
 static void tac_info(const radio_view_t *v, const ui_state_t *s, const ui_w2_facts_t *f, const w2_pal_t *p, int y,
 	const char *emer_who)
 {
@@ -264,10 +281,15 @@ static void tac_info(const radio_view_t *v, const ui_state_t *s, const ui_w2_fac
 		word = TR(TOP_CHIP_SCAN, "SCAN");
 		mid = f->scan_name;
 	}
+	int gap = gfx_height() >= UI_TALL_PX ? 6 : 3;
 	if (word == NULL) {
-		if (!s->w2_home) {
+		if (f->note != NULL && s->w2_home) {
+			tac_note(ft, y, f, p);		// simple mode: the trunked system's state in the info line's place
+		} else if (!s->w2_home) {
 			gfx_text(ft, 0, y, f->info_l, p->ink);
 			gfx_text(ft, w - gfx_text_width(ft, f->info_r), y, f->info_r, p->ink);
+			if (f->note != NULL)
+				tac_note(ft, y + ft->h + gap, f, p);	// under it, the trunked system's state
 		} else if ((ui_svc_w2_style_extras() & 4) && f->last[0]) {
 			sb_init(&b, line, sizeof line);
 			sb_str(&b, TR(W2_STYLE_LAST, "LAST: "));
@@ -296,12 +318,17 @@ static void tac_info(const radio_view_t *v, const ui_state_t *s, const ui_w2_fac
 		gfx_text(ft, mx < x ? x : mx, y, fit, p->ink);
 	}
 	// What the call is to, under it (full mode; simple mode hides the talkgroup)
+	int ny = y + ft->h + gap;
 	if (!s->w2_home && (f->rx || f->tx) && f->target[0] && emer_who == NULL) {
 		strncpy(line, f->target, sizeof line - 1);
 		line[sizeof line - 1] = '\0';
 		upper(line);
-		text_center(ft, y + ft->h + (gfx_height() >= UI_TALL_PX ? 6 : 3), line, w, p->ink);
+		text_center(ft, ny, line, w, p->ink);
+		ny += ft->h + gap;
 	}
+	// A call heard but not played: why, boxed under it (both modes: the speaker stays quiet and this says so)
+	if (f->rx && f->note != NULL && emer_who == NULL)
+		tac_note(ft, ny, f, p);
 	(void)v;
 }
 
@@ -537,6 +564,9 @@ static void fut_home(const radio_view_t *v, const ui_state_t *s, const w2_pal_t 
 		char fit[40];
 		gfx_text_fit(mid, buf, w - 8, fit, sizeof fit);
 		fut_banner(y, fit, p->sc_bg, p->sc_fg);
+	} else if (f.note != NULL) {
+		// A trunked system's state between calls, where the banner goes, as Standard's talk line says it
+		text_center(L->small, y + (tall ? 6 : 2), f.note, w, f.note_warn ? p->ink : p->dim);
 	} else if ((ui_svc_w2_style_extras() & 1) && f.last[0]) {
 		sb_init(&b, buf, sizeof buf);
 		sb_str(&b, TR(W2_STYLE_LAST, "LAST: "));
@@ -547,8 +577,19 @@ static void fut_home(const radio_view_t *v, const ui_state_t *s, const w2_pal_t 
 	if (under != NULL && under[0])
 		text_center_scaled(mid, y, under, w, p->ink);
 	// The talk group under the caller (full mode; simple mode hides it)
-	if (f.rx && !s->w2_home && f.target[0] && emer_who == NULL)
-		text_center(L->small, y + mid->h + (tall ? 4 : 1), f.target, w, p->dim);
+	int ny = y + mid->h + (tall ? 4 : 1);
+	if (f.rx && !s->w2_home && f.target[0] && emer_who == NULL) {
+		text_center(L->small, ny, f.target, w, p->dim);
+		ny += L->small->h + (tall ? 6 : 2);
+	}
+	// A call heard but not played: why, in the banner's colors so it reads as the call's state (both modes)
+	if (f.rx && f.note != NULL && emer_who == NULL && !f.emergency) {
+		int tw = gfx_text_width(L->small, f.note) + 12;
+		if (tw > w)
+			tw = w;
+		gfx_fill((w - tw) / 2, ny - 2, tw, L->small->h + 4, p->rx_bg);
+		text_center(L->small, ny, f.note, w, p->rx_fg);
+	}
 	style_toast(s, p, false);
 }
 

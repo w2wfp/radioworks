@@ -159,7 +159,7 @@ discard them; the answer starts on "No, keep editing". Saving any channel drops 
 channel you are on: the radio reloads it from the codeplug.
 
 The radio won't save a channel without a name, with RX outside its bands, with TX where it can't transmit (set RX only
-instead), a DMR channel in the broadcast band or in the air band (on a radio that receives AM there), or a DMR channel
+instead), a DMR channel in the air band (on a radio that receives AM there), or a DMR channel
 without a TX contact, unless it is RX only. It says which. A DMR channel where the radio receives but can't transmit
 saves when it is RX only.
 
@@ -258,8 +258,7 @@ what you typed as you go.
 ### Stepping
 
 **Up**, **Down** and the channel knob change the VFO frequency by its step. The step is **Settings > Talk > VFO step**. Its
-default, **Auto**, follows the width: 25 kHz at 25K (and in AM) and 12.5 kHz at 12.5K. In the broadcast band the step
-is always the FM broadcast step, whatever the VFO step. The step is in the status strip.
+default, **Auto**, follows the width: 25 kHz at 25K (and in AM) and 12.5 kHz at 12.5K. The step is in the status strip.
 
 ### Split (repeater offset)
 
@@ -417,38 +416,49 @@ or a side key set to "VFO/Channel" goes back to the channel you came from.
 
 ## Air band and FM broadcast
 
-Some radios also receive the aircraft band in AM and FM broadcast stations ([Radio reference](23-radios.md)). There is
-no mode to pick and no menu: the frequency decides.
+Some radios also receive the aircraft band in AM and FM broadcast stations ([Radio reference](23-radios.md)).
 
-| Tune to | You hear |
+| Band | How you listen |
 |---|---|
-| 108 to 137 MHz | Air band, in AM. Home shows "Air Band AM" and the squelch level, and "AM" in place of "FM" |
-| The broadcast band (65 to 108 MHz on most receivers) | FM broadcast, on the radio's broadcast receiver. Home shows "Broadcast FM" |
+| 108 to 137 MHz | Air band, in AM: tune there in the VFO or on a channel; the frequency decides. Home shows "Air Band AM" and the squelch level, and "AM" in place of "FM" |
+| The broadcast band (65 to 108 MHz) | **Menu > FM radio**, below. A channel or the VFO doesn't tune there |
 
-Tune there in the VFO (type **1** **1** **8** **1**, or **0** **8** **8** **1**, and press **OK**). A DMR VFO switches
-to FM there and stays FM; DMR can't be picked in these bands. To keep a station, use **New from current** in the channel
-list (or type the RX frequency in the channel editor): the channel becomes RX only, ready to save. Its Mode reads AM in
-the air band and FM in the broadcast band, and OK on it doesn't switch to DMR; the tone rows are hidden. A channel
-programmed on the frequency in the codeplug works too, even one stored as DMR. Both bands are receive only: PTT shows
-"Air band: receive only" or "Broadcast: receive only" and the radio doesn't transmit. Sub-audio tones are ignored.
+### Air band
 
-In the Codeplug Editor, a channel whose RX frequency is in one of these bands is set to **RX Only** with its TX
-frequency on RX, and its mode shows as "AM (air band)" or "FM broadcast". The editor does this when you type the RX
-frequency, and also for every channel in a codeplug you open, read from the radio or import. No radio transmits in
-these bands, so a TX frequency typed there is refused with a warning, and the channel keeps its old TX frequency. A
-channel opened or imported with only its TX frequency in either band is set to **RX Only**, and its TX frequency stays
-open in the channel list so you can correct it. In every other case, while **RX Only** is set, the TX frequency, TX
-tone and power are grayed out and blank in the channel list, and the channel form also grays out the TX timeout, VOX
-and the tone burst. The Problems list warns about a DMR channel in either band.
+Tune there in the VFO (type **1** **1** **8** **1** and press **OK**). A DMR VFO switches to FM there and stays FM; DMR
+can't be picked in the band. To keep a frequency, use **New from current** in the channel list (or type the RX frequency
+in the channel editor): the channel becomes RX only, ready to save. Its Mode reads AM, and OK on it doesn't switch to
+DMR; the tone rows are hidden. A channel programmed on the frequency in the codeplug works too, even one stored as DMR.
+The band is receive only: PTT shows "Air band: receive only" and the radio doesn't transmit. Sub-audio tones are ignored.
+The squelch works as on any FM channel. **Auto** steps 25 kHz; set the VFO step to 8.33 kHz for the narrow channels.
 
-In the air band the squelch works as on any FM channel. A broadcast station plays whatever the squelch level, so a
-fading station isn't cut, and the screen shows it is receiving. The LED stays off: a station isn't a call. The squelch only stops a scan on a station:
-while a scan runs, the broadcast band is quiet between stations.
+In the Codeplug Editor, a channel whose RX frequency is in the air band is set to **RX Only** with its TX frequency on
+RX, and its mode shows as "AM (air band)". No radio transmits there, so a TX frequency typed there is refused with a
+warning. While **RX Only** is set, the TX frequency, TX tone and power are grayed out and blank in the channel list, and
+the channel form also grays out the TX timeout, VOX and the tone burst. The Problems list warns about a DMR channel in
+the band.
 
-In the broadcast band the knob and **Up** / **Down** step 200 kHz, landing on the odd tenths (88.1, 88.3 ... 107.9)
-where stations are in the Americas. For 100 kHz steps set **Settings > Talk & listen > FM broadcast step** to 100 kHz.
-Either way you can type any frequency, 90.2 for example. In the air band **Auto** steps 25 kHz; set the VFO step to
-8.33 kHz for the narrow channels.
+### FM radio
+
+**Menu > FM radio** plays broadcast stations. The station plays while the screen is open; **Back** ends it and the radio
+is back on its channel or VFO. Nothing else is heard meanwhile: the channel isn't watched.
+
+| Key | Does |
+|---|---|
+| **Up** / **Down**, the knob | the next station. 200 kHz steps land on the odd tenths (88.1, 88.3 ... 107.9), the stations in the Americas; **Settings > Talk & listen > FM broadcast step** sets 100 kHz. Past 108 MHz it goes round to 87.5 |
+| Digits, then **OK** | a station typed: **9** **8** **1** is 98.1 MHz, **1** **0** **1** **5** is 101.5, **9** **8** is 98.0. **Back** clears the digits |
+| **OK** | the presets: **Save this station**, then the saved stations (up to 20). **OK** on one plays it; a long **OK** removes it |
+| Long **OK** | saves the station as a preset |
+| **PTT** | talks on the channel or VFO; the station comes back after |
+
+Presets and the last station are kept on the radio. A station plays whatever the squelch level, so a fading station isn't
+cut, and the LED stays off: a station isn't a call. Broadcast stations are receive only. The station plays on the
+radio's broadcast receiver; on a radio without one, or whose broadcast receiver doesn't answer, on the main receiver
+instead, which is narrower than a broadcast station: expect it to sound rough.
+
+The Codeplug Editor has no broadcast channels: an RX frequency typed in the band is refused, and a codeplug opened, read
+or imported with channels there has them removed, with a notice. Writing it removes them from the radio. A channel
+already in the band on the radio stays silent until then.
 
 ## Channels the radio can't use
 

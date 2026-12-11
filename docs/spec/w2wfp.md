@@ -37,6 +37,12 @@ P25 and NXDN take it too (upstream gave them the FM column). The editor calls it
 when it is over: the tone, then the talk path, as a Kenwood does. Left at its default, the radio keys at once, as
 upstream does.
 
+**Press tone on FM and DMR.** A start tone with a speaker copy — the plain "Beep", or PTT tone A or B (40) — plays
+before the radio keys, in every mode, and the radio keys when it is over. That is what the tone is for: telling the
+operator the radio is keyed. Left at its default nothing plays on key-up (unless a hold delay asks for the short talk
+permit beep). The speaker copy after keying is no substitute: a board that closes its speaker's PCM route while it
+transmits is silent then, and the DM-32 is one.
+
 **Release tone on P25 and NXDN.** With the digital end tone set to sound on the speaker, it plays once the transmission
 is off the air (the air interface's TX done), so the switch back to receive doesn't cut it.
 
@@ -105,19 +111,35 @@ Key 0x8005 (enum: 0 RadioFoundry's, 1 the owner's; absent = RadioFoundry's), rea
 largest font it fits, in the accent color, a rule, line 2 under it; the board and the version small at the foot. With
 no boot text it falls back to RadioFoundry's. Simulator token: `w2splash`.
 
-## 6. W2WFP CPS, the Windows program
+## 6. W2WFP CPS, the desktop program
 
-`desktop/` wraps the site (the Codeplug Editor, the flasher and the manual) as a Windows program, the way a vendor's CPS
-installs. Electron, not the system WebView: Web Serial and WebUSB, which reach the radio, are Chromium's. `main.js`
+`desktop/` wraps the site (the Codeplug Editor, the flasher and the manual) as a desktop program for Windows and macOS,
+the way a vendor's CPS installs. Electron, not the system WebView: Web Serial and WebUSB, which reach the radio, are
+Chromium's. `main.js`
 serves the built site (`site/build.py --out desktop/app`) on 127.0.0.1 and a free port only, a secure context for Web
 Serial that nothing on the network reaches; a path outside the site is refused. It grants the page serial, USB and HID
 devices only, and picks the device itself (`select-serial-port`, `select-usb-device`): one candidate is taken, several
 are listed by name and port. Links off the program open in the browser. Menu: File (Codeplug Editor, Install Firmware,
-Quit), View, Help (Manual, About).
+Quit), View, Help (Manual, About). On macOS the program also has the system's own app menu, keeps running when its last
+window closes, and the Dock icon opens a new one (the platform's convention).
 
-The workflow's `desktop` job (windows-latest) builds it: `W2WFP-CPS-Setup-<version>.exe` (an installer with a desktop
-shortcut) and `W2WFP-CPS-Portable-<version>.exe` (runs without installing), the artifact `w2wfp-cps-windows`. Not
-code-signed: Windows SmartScreen asks once ("More info", "Run anyway").
+The workflow builds both:
+
+| Job | Runner | Files | Artifact |
+|---|---|---|---|
+| `desktop` | windows-latest | `W2WFP-RadioWorks-CPS-Setup-<version>.exe` (an installer with a desktop shortcut) and `...-Portable-<version>.exe` (runs without installing) | `w2wfp-cps-windows` |
+| `desktop-mac` | macos-15 | `W2WFP-RadioWorks-CPS-<version>-arm64.dmg` (Apple silicon) and `...-x64.dmg` (Intel) | `w2wfp-cps-macos` |
+
+Neither is signed with a paid certificate. Windows SmartScreen asks once ("More info", "Run anyway"). The Mac programs
+are ad-hoc signed (`mac.identity: "-"`, `hardenedRuntime: false`), which needs no Apple Developer account: an unsigned
+arm64 program is refused outright on Apple silicon as "damaged", while ad-hoc signing gives the bypassable
+"unidentified developer" prompt (right-click → Open, or `xattr -cr "/Applications/W2WFP RadioWorks CPS.app"`). Both
+chips are built rather than one universal file, to keep the download small. A Developer ID and notarization can be
+added later with `CSC_LINK`/`CSC_KEY_PASSWORD`; nothing else changes.
+
+A version tag publishes a release with the firmware (`radioworks_dm32.bin`), both Windows files and both `.dmg` files. A
+run that isn't a tag refreshes a "Test build" pre-release with the same files, for QA before a version is cut. The
+programming cable's USB-serial chip is supported by macOS 11 and later (CH340, CP2102); an FTDI cable needs its driver.
 
 ## 7. KPG-style System/Personality and Zone/Channel (editor)
 
@@ -166,7 +188,7 @@ work (`docs/spec/p25-trunking.md`, `docs/spec/dmr-trunking.md`).
 Tests: `site/tests/w2wfp.test.mjs` (a P25 trunked system, its control channel and talkgroups through a save and a read,
 the link kept after its system is renamed).
 
-## 9. One protocol per system; Group ID Scan; no Channels tab (editor)
+## 9. One protocol per system; Group ID scan; no Channels tab (editor)
 
 - **Names**: personalities are called channels throughout (System/Channel tab, Channel List, Channel Assignment).
 - **No Channels tab**: channels are made and edited in their systems; a problem on a channel opens its dialog.
@@ -177,14 +199,21 @@ the link kept after its system is renamed).
   channel of a system. Changing a system's protocol changes the channels that no longer fit (analog stays where it
   may). Channels already in a system that don't fit are marked, with a button that moves each to the first system of
   its own protocol (made when there is none); channels of no system go the same way.
-- **Group ID Scan** (DMR, NXDN, P25 conventional): an RX group list for the whole system, put on each of its digital
-  channels at every save, as TOT and squelch are. A DMR channel hears only its TX contact's group without one.
-  "New list from this system's talkgroups" makes a list of the groups its channels call (32 at most). Stored at
-  0x800B, a list number per system, cut after the last set. While a system sets one, its channels' RX Group List (the channel form and
-  the grid) shows the system's list, locked, labeled "set by" the system: an edit there would be undone at the save.
+- **Group ID scan** (DMR, the channel's own, v1.6.0): the channel dialog's **Group ID scan (hear every group)** box
+  (the grid has it as a column too). A channel with it hears every group on its frequency and slot, as digital monitor
+  (any color code, either slot), with no MONITOR press, and at every scan stop on it ([dmr-voice.md](dmr-voice.md) 2).
+  The RX Group List is not the way in then: its picker in the dialog, and its cell in the grid, are locked while the
+  box is set (the list itself is kept, and shows again when the box is cleared). Stored as flag2 bit 0 of the channel
+  record ([open-firmware-cps.md](open-firmware-cps.md) 7.3.3), read by the firmware into `channel_t.group_scan` and
+  ORed into the listen filter's `hear_all` in `dmr_configure` (`radio_sm.c`).
+- **Before v1.6.0** the list was the system's: **Group ID Scan (RX Group List)** on a system's General, stored at
+  0x800B (a list number per system) and put on each of the system's digital channels at every save. That select is
+  gone. A stored 0x800B is kept as read and no longer sets anything: the channel's own RX Group List is what a
+  channel hears beyond its TX contact. (Channels written by an earlier version already carry their list in their own
+  record, so nothing is lost.) A DMR channel with neither hears only its TX contact's group.
 
-Tests: `site/tests/w2wfp.test.mjs` (the list onto DMR channels and not analog ones, through a save and a read; which
-modes fit which protocol).
+Tests: `site/tests/w2wfp.test.mjs` (the box's byte in the record, the list lock and the channel's own list through a
+save and a read; which modes fit which protocol).
 
 ## 10. NXDN: radio ID per system, group ID display, receive diagnosis
 
@@ -306,8 +335,13 @@ a CSV with RadioReference's Alpha Tag column. It reads:
 
 Frequency tables become channels: Input is the transmit frequency (none: simplex); Tone is what the channel receives
 with and Tone In what it sends (none: Tone). Tones: "114.8 PL", "023 DPL", "CSQ" (none), "NAC 293" (P25), "CC 1" (DMR),
-"RAN 5" (NXDN). Modes: FM Wide, FMN Narrow, DMR, P25 (conventional), NXDN/NXDN48 (4800) and NXDN96; AM, P25 Phase II and
-the rest are skipped and counted. Deprecated rows are skipped unless asked. A channel transmits only when
+"RAN 5" (NXDN). Modes: FM Wide, FMN Narrow, DMR, P25 (conventional), NXDN/NXDN48 (4800) and NXDN96; AM in the air band
+(108-137 MHz: the channel is stored as FM and heard in AM, receive only, as [airband-and-broadcast.md](airband-and-broadcast.md) 3.1 says
+of any channel there), while D-STAR and the rest are skipped and counted (P25 Phase II is a trunked system's talkgroup mode,
+left out there: 17.1). **A row whose frequency (RX or
+TX) is outside the radio's bands (65-108, 108-137, 136-174, 400-480 MHz) is left out whole and counted at the end**
+(`radioBandOk`, codeplug/model.js): the radio could never tune it, so a military air or 700/800 MHz row becomes no
+channel at all. Deprecated rows are skipped unless asked. A channel transmits only when
 RadioReference tags it Ham (or Amateur), both its frequencies are in an amateur band and neither is in 420-430 MHz
 (land mobile near the Canadian border, Line A), and the dialog allows that; the rest come in receive only (update 20:
 the frequency alone no longer counts). One import is one KPG
@@ -315,9 +349,11 @@ system (v1.3.0; before, a system per protocol split a county's table): the table
 none), or Mixed when it has more than one. It is named for the zone name given ("Erie County"; the default
 "RadioReference": "RR <protocol>"); a conventional system of that name takes the channels, made Mixed when they don't
 all fit it. Each section goes into a zone of its name
-(split at 80). Talkgroup tables (DEC, Alpha Tag, Mode) become group contacts and, when a trunked system is picked,
-receive-only talkgroup channels of it, a zone per section (split at 80). Nothing is replaced; the import is one undoable
-change.
+(split at 80). Talkgroup tables (DEC, Alpha Tag, Mode) become group contacts and receive-only talkgroup channels of a trunked system, a
+zone per section (split at 80). The dialog picks that system itself (`pickTrunk`): the codeplug's only trunked system,
+else the one named like the zone (for a CSV, the file's name); the user can pick another or Contacts only. With no
+trunked system in the codeplug it says to add one first, instead of filing the talkgroups under Conventional. Nothing
+is replaced; the import is one undoable change.
 
 A copy of a page breaks a talkgroup row where a badge sits in a cell: the DEC on a line of its own and "ONLINE" (a live
 feed) starting the next, or the mode ("D ") ending a line and "ENC" starting the next. The import joins them, drops
@@ -355,19 +391,27 @@ talkgroup channels join the zone of their category's name while it has room.
 update leaves the system's transmit setting as it was.
 
 **Limits.** The sites and control channels go into the radio's mode entries (256, shared by all systems) and, with the
-talkgroup channels, into the settings area (4 KB): a site takes about 28 bytes, a control channel 18, a talkgroup channel
+talkgroup channels, into the settings area (8 KB with its continuation, codeplug-settings.md 2.4): a site takes about 28 bytes, a control channel 18, a talkgroup channel
 11. Sites get at most half of the free area when the talkgroups need the rest. If the result still doesn't fit (a save is
 tried), the last talkgroups are left out, and their new contacts with them, then the last sites. Channels (1024),
 contacts (1024) and zones (68) stop at their limits. Everything left out is counted in the result; the import never fails
 for size. The preview warns before the import when a system won't fit whole.
 
-**Not supported.** The radio can't decode Phase II (TDMA) voice: when the System Type says Phase II or a talkgroup's mode
-is T, the preview warns; those talkgroups are imported and counted. DMR trunking (Tier III, Capacity Max, Connect Plus,
-Capacity Plus) is recognized and refused ("not supported yet"), as is any other non-P25 system (Motorola Type II, EDACS,
-LTR): the System Type decides, so a Type II system with P25 voice is refused too.
+**Phase 1 and Phase 2.** The radio can't decode Phase II (TDMA) voice, and the page's System Type doesn't decide whether
+a system carries it: a Phase II system carries Phase 1 (FDMA) talkgroups too, and those are heard. Each talkgroup's mode
+decides (D digital/FDMA, T TDMA): the TDMA ones are left out and counted (`phase2_skipped`), the FDMA ones imported
+(`phase2_system` says the type is Phase II). When the type says Phase II but every talkgroup's mode is D, the preview says
+they are Phase 1 (FDMA) and all of them come in. A page whose every talkgroup is TDMA is refused (`phase2_only`, "nothing
+of it could be heard") and nothing is made.
+
+**DMR trunking.** A DMR Tier III page imports as 17.3. The manufacturers' own trunking (Capacity Plus, Connect Plus,
+Linked Capacity Plus, Hytera XPT, a non-standard Tier III) is recognized and refused as a trunked system, as is any other
+non-P25 system (Motorola Type II, EDACS, LTR): the System Type decides, so a Type II system with P25 voice is refused
+too. A brand page with sites does offer its carriers as plain DMR channels instead (17.3).
 
 **Preview.** Before Import the dialog shows the system's name and type, WACN, System ID and NAC, the sites and control
-channels, the talkgroups and categories, and the Phase II, encrypted, partly encrypted and unmarked-site counts.
+channels, the talkgroups and categories, and the Phase II (TDMA, skipped), encrypted, partly encrypted and unmarked-site
+counts.
 
 ### 17.2 Spreadsheets, and the DMR ID Database in Contacts (v1.3.0)
 
@@ -381,13 +425,59 @@ talkgroup table. Unlike Open File's CSV, which replaces the whole table, the row
   (named from TX Contact, else "TG n"); a TX Contact named "TG n" makes that group too; **Zone**, a zone per value
   (with "A zone for each heading"; else one zone of the dialog's name). **RX Only** decides transmit; a sheet without
   that column comes in receive only, as a RadioReference table does. The channels go into one system, as 17 says.
-- **Contacts.** Name, ID, Call Type, Timeslot. A contact with the same ID and type already in the codeplug is skipped.
+- **Contacts.** Name, ID, Call Type, Timeslot, System. **System** names the trunked (or NXDN) system the talkgroups
+  belong to, so they land under Trunked and not Conventional; blank is a conventional contact. It is the same column the
+  contacts table's CSV carries (`contacts.csv`, exported with the system's name), so a table round-trips. A row naming a
+  system the codeplug doesn't have is reported and skipped, not filed under Conventional. A contact with the same ID and
+  type already in the codeplug is skipped.
 
 Cells that don't read are left at their defaults and counted. The **DMR ID Database** (RadioID.net) is no longer a tab:
 it sits folded under the Contacts tab's contacts, opened by anything that used to show its tab.
 
 Tests: `site/tests/w2wfp.test.mjs` (a channel sheet with talkgroups, zones and RX Only added beside a channel already
 there; one without RX Only; a contact sheet with a duplicate; RadioReference columns are not a sheet).
+
+### 17.3 A DMR Tier III system page
+
+A DMR Tier III page (System Type "DMR Tier 3", or "DMR Tier 3 Capacity Max", which is Tier III) copied whole makes a
+**DMR Trunked** system (`proto` "dmrt", the trunked system of type 1) the same way: its sites' control channels as
+`control` entries, its talkgroups as group contacts and receive-only talkgroup channels (kind 1), a zone per category.
+Capacity Plus, Connect Plus, Linked Capacity Plus, Hytera XPT and a non-standard Tier III are refused (`trunk_dmr`),
+the page's type named.
+
+RadioReference's system page doesn't publish the network's DMRLA (model, NET and site numbers), so the system is made
+**listen only** with **Learn the system from the air** (`fields.learnSystem`) on: the radio takes the first site it
+hears, whatever its network, and learns the channel numbers the site broadcasts. A color code the paste does give
+("451.1125c (CC 3)") is kept; each control channel of a site that gives none takes any (`cc` null).
+
+A DMR page is copied as a table row per site or, in today's layout, as a **site card**: the site's number ("001 (1)"),
+its name and county in a row of its own, its frequencies on the lines below it, each control channel's followed by
+"CTRL", under the heading "N FREQS · M CONTROL". The page's **LCN** is read where the copy gives one ("02 424.425", or
+the channel number on a line of its own) and stored as the entry's `chan`; a site that gives none is counted in the
+preview (`noLcn`) and the radio learns it. A frequency with no site card above it belongs to the site being read, so a
+page copied without its headings still makes control channels. An entry the user added that isn't a control channel is
+kept on the next import of the same system (by name).
+
+**The radio's limits.** A DMR Tier III system on this radio runs **8 channels** in all (`T3_CHANS`) and tracks at most
+**4 control channels** at once (`T3_CTRL`, `mode_t3.js`): a page with more control channels is cut to the first four, in
+site order, and the import says how many were left out (`t3_ctrl_left`); the preview shows how many it keeps
+(`keptControls`). The result says all this (`dmr_learn`).
+
+**Brand pages.** Capacity Plus, Connect Plus, Linked Capacity Plus, Hytera XPT and a non-standard Tier III are protocols
+the radio doesn't follow, so they are refused as trunked systems (`trunk_dmr`). Their sites' carriers are ordinary DMR
+channels the radio hears, though: the dialog offers **Bring the sites' frequencies in as plain DMR channels** for a brand
+page that has sites, which makes a zone per site of receive-only DMR channels (`importSystemFreqs`). A page without
+sites is still refused.
+
+### 17.4 A big system: its categories picked (1.9.10)
+
+The settings area and its continuation (8 KB, codeplug-settings.md 2.4; 4 KB and about 250 talkgroup channels
+before 1.9.10) hold about 500 trunked talkgroup channels besides the system itself. A region's system page can hold
+more (CNYICC: 8 sites, about 800 talkgroups, half of them Phase II; its 420 Phase 1 talkgroups fit whole). On a system page with two or more
+categories the dialog lists them with a checkbox each and how many talkgroups in each the radio can hear (Phase 1,
+and not encrypted unless that box is unticked). Only the ticked categories are previewed and imported; the "too big"
+warning, if any, says to untick until it clears. Phase II (TDMA) talkgroups are counted and left out, as before: the
+radio can't decode TDMA voice.
 
 ## 18. Scan lists
 
@@ -526,11 +616,15 @@ Problems).
 One contact list serves DMR, NXDN and P25, and an ID means a different station in each. A contact may be marked with
 its mode: key 0x8025, two bits a contact (four a byte, low bits first; contact n at bits 2(n-1)): 0 any, 1 DMR,
 2 NXDN, 3 P25; cut after the last byte that isn't 0, absent when every contact is any (`codeplug/contactmodes.js`).
+The four values fill both bits, so a contact of mode **MDC 1200** (an FM channel's unit ID) is kept in a key of
+its own, 0x8043: a byte a contact, 1 for one, trimmed of trailing zeros (`mdc1200.md` 3). The radio reads it
+only to keep such a contact out of the digital modes' names.
 
 - **The radio** names a P25 or NXDN call's caller, group and talk target (w2wfp.md 4's names), and a DMR call's caller,
   from a contact of the call's mode with that ID and call type, else from one marked any (`w2_contact_find`). With no
   key at all it searches as before.
-- **The editor:** the Contacts tab's Mode column (Any, DMR, NXDN, P25); the table's filter finds a mode's contacts. An
+- **The editor:** the Contacts tab's Mode column (Any, DMR, NXDN, P25, MDC 1200); the table's filter finds a
+  mode's contacts. An MDC unit is 1-65535. An
   NXDN unit is 1-65519 and a group 1-65535, a P25 group 1-65535; the Problems tab says when an ID is out of its mode's
   range. A RadioReference trunked system's talkgroups (17.1) come in as P25 contacts, and an existing group contact is
   reused only when it is the same mode or any.
@@ -694,6 +788,16 @@ case and spaced out. **Modern** is a public-safety portable style: centered, bol
 happens. Each style has a full layout and a simple mode layout (section 4's rules: no frequency, protocol, NAC, RAN,
 talkgroup or tone). The VFO, typed entry, APRS and hotspot keep the standard Home. `CONFIG_W2_STYLES`
 ([build-config.md](../build-config.md)), on in the W2WFP build.
+
+What Standard's Home says about a call or a system, both styles say too (`ui_w2_facts_t.note`): a call heard but not
+played ("Encrypted: not played", "Other TG: not played") under the caller, boxed on Tactical and
+in the banner's colors on Modern, in full and simple mode; a trunked P25 channel's state between calls ("Finding
+system", "Control channel", "Following TG 201", "Registering", "Denied") under the info line, or in its place in simple
+mode, as Standard's talk line words it.
+
+`CONFIG_W2_STYLE_STANDARD=n` builds without Standard: Settings > Display > Display style holds Tactical and Modern only,
+and a codeplug, the CPS or the radio's last setting asking for Standard gets Tactical, which is written back to the
+codeplug's key so the CPS reads Tactical. Nothing on the radio brings Standard back.
 
 **Bright mode and Dark mode** are the Light and Dark color themes (Settings > Display > Theme): a style brings its own
 colors for each. High contrast and Night (red) keep the standard Home. Night mode (section 15) tints whatever is drawn,
@@ -922,6 +1026,27 @@ P25 voice paths scale the microphone samples by it, with saturation, before the 
 `p25VoiceSetMicGainDb`). Medium sends the step as before. With Mic AGC on, the step is 5 as before; the sensitivity
 still adds. On a board without the hook, FM's microphone level is the chip's and doesn't change.
 
+### 36.4 Mic gain for a mode of its own
+
+From a user's report: "the biggest issue I see with P25 is low audio reports." One gain for the whole radio cannot fix
+that — raising it for P25 raises FM, DMR and NXDN with it, and those were fine.
+
+So the microphone gain also has a value a mode: **Mic gain FM**, **Mic gain DMR**, **Mic gain NXDN** and **Mic gain
+P25**, each 0-10 as Mic gain is (2 dB a step, 5 the board's level). Unset, a mode sends the radio's **Mic gain**, so a
+radio that never sets them behaves as it did. They are in the CPS (Radio tab, Audio) and on the radio (Settings >
+Audio), stored in the codeplug's settings area as 0x803F..0x8042 and in `settings_t.mic_gain_fm` … `_p25` (appended, so
+an older record reads them unset).
+
+Applied where it matters: every keying goes through `radio_sm.c`'s `key_tx`, which tells `radio/mic_gain.c` the mode of
+the channel about to transmit (`radio_mic_gain_use`). That mode's step — with Mic sensitivity's offset, and the
+vocoder's AGC still holding DMR and NXDN at the board's level while it is on — is what the transmission sends. A board
+with `hal_radio_t.mic_gain` takes it as its own gain, which covers FM; DMR, NXDN and P25 scale the microphone samples
+before the vocoder (`ambeVoiceSetMicGain`, `p25VoiceSetMicGain`). On a board without the hook — the DM-32 is one —
+FM's microphone level is the chip's and does not change, so the FM row is shown as "Mic gain: not in this build".
+
+DMR and NXDN are the same encoder, so their two values are told apart by which mode is keying: the last keying before a
+transmission sets the one it uses. Two digital modes never transmit at once.
+
 ### 36.3 EQ styles
 
 Two shelving filters at 8 kHz, a low shelf at 400 Hz and a high shelf at 2 kHz (the RBJ cookbook's, slope 1), in
@@ -985,6 +1110,15 @@ is a folder. An NXDN conventional system (its channels link to a system record, 
 | A group | Its name, mode (conventional only); for talkgroups, the systems it serves (37.4); for radios, the zones for all (37.5). Its members in a table (number, name, the zones for radios, what uses each talkgroup), Add a range (talkgroups, up to 100 at a time), Delete the group (its members go too; Undo brings them back), and New, which adds to the group |
 | A single entry | Name, number, mode (a conventional single only), the zones for a radio, the group it is in (None: single), Delete |
 
+**MDC-1200** is the third entry under the tree, after Conventional and Trunked (`mdc1200.md` 2): the radio's own MDC ID,
+the sidetone and the ID list, an ID per unit, typed in regular decimal. An MDC unit is not in the radios tree and MDC
+1200 is not offered as a contact's mode.
+
+Above the tree, **Select all** ticks every entry the tab lists (a closed group's entries too, its rows not drawn), and
+**Delete selected (n)** deletes the ticked ones: a row's box ticks it, several go in one step, one Undo brings them all
+back, and a channel or RX list that named one loses it, as a single Delete does. A long list from an importer (28) is
+cleared this way; a whole group at once is still its own Delete.
+
 A group gives its members its mode and trunked system. A talkgroup has no timeslot: the channel's timeslot decides
 (39 for a channel that finds its own), and the editor drops a stock CPS timeslot override from a talkgroup (cleared in
 the image on the next write). A number is checked against the mode's range (contactmodes.js `ID_RANGES`): DMR talkgroups and unit IDs 1-16,777,215, P25 talkgroups 1-65,535 and unit
@@ -997,7 +1131,7 @@ In the settings area, never in the contact records (a codeplug read by another t
 
 | Key | What |
 |---|---|
-| 0x8034 | The folders: a count, then per folder flags (bit 0 radios, else talkgroups; bits 1-2 the mode, 0 any, 1 DMR, 2 NXDN, 3 P25; bits 3-4 unused, written 0), the trunked system's number (0 none), the name's length and its UTF-8 bytes (16 at most). 100 folders at most |
+| 0x8034 | The folders: a count, then per folder flags (bit 0 radios, else talkgroups; bits 1-2 the mode, 0 any, 1 DMR, 2 NXDN, 3 P25; bit 3 a talkgroup list the Trunked section holds before a system is chosen for it, bit 4 unused, written 0), the trunked system's number (0 none), the name's length and its UTF-8 bytes (16 at most). 100 folders at most |
 | 0x8035 | Byte n-1: contact n's folder + 1, 0 none (a single) |
 | 0x8036 | Byte n-1: radio contact n's first zone + 1, 0 none |
 | 0x8037 | Byte n-1: channel n's contact list (a radios folder + 1) in bits 0-6, bit 7 private calls from it |
@@ -1118,7 +1252,8 @@ Confirmed on a DM-32UV through a repeater (2026-12-01).
 
 The Radio tab's **PTT press** tone offers, besides On and Off, **PTT tone A** and **PTT tone B**: the talk permit
 sounds of two other makes of radio, as the start signaling tone (key 0x0007, codeplug-settings.md 3.3) on the speaker
-in every mode, a chain of steps. No firmware change: the radio plays the chain as it plays any custom start tone.
+in every mode, a chain of steps played as the radio is keyed (2: the radio keys when the tone is over). No firmware
+change: the radio plays the chain as it plays any custom start tone.
 
 | Style | Steps (Hz, ms) | Measured from |
 |---|---|---|
@@ -1145,3 +1280,110 @@ The editor's Radio tab: **Daylight saving** (Off, US / Canada, Europe) next to t
 computer's time zone**, which sets both from the computer's (New York: UTC-5, US / Canada). An older codeplug or one
 with no rule shows standard time, as before.
 
+## 43. Paging: two-tone and QCII
+
+A channel can carry a pager: a two-tone pair, or a QCII cap code, in the CPS. When the radio hears that pair on
+that channel it plays the beep alert and flashes the screen red and white for two minutes, or until OKAY (the
+home/clear key does it too). Off by default; nothing pages until a channel is programmed.
+
+A page may be three or four tones as well as two, as a Kenwood's **Decode(2-tone 3)** and **Decode(2-tone 4)** pages
+are, and the **Paging** tab is laid out as that radio's 2-tone page is: the pages (No., single tone, name, the tones),
+an **Encode** section with the two tone durations, the gap between the tones, the silence before the first and the
+page's sidetone, and a **Decode** section with the tones A to D the radio listens for. The gap, the lead-in and the
+sidetone are the radio's (keys 0x8048, 0x8049 and 0x804A), and a page sends its first two tones, as the encode section
+of that page has.
+
+The design, the record the CPS writes (settings-area key 0x0B00 + channel - 1), the QCII plan and what is built of
+it: [paging.md](paging.md). The decoder's host test is `tests/host/pagerTest.c`, and the tones a page is sent with
+are the beep engine's steps, as the PTT tones are (40).
+
+## 44. MDC-1200
+
+MDC-1200 is the data burst that tells a Motorola console which radio is talking on an FM channel. It is set in the
+CPS: the radio's own unit ID under **MDC ID** on the Radio tab, and each **FM** channel's own **MDC 1200** setting
+(off, on PTT press, on release, both) with an optional ID of its own. A contact's mode offers **MDC 1200** too, so a
+contact can name a unit.
+
+The keys (0x803C the radio's ID, 0x803D and 0x803E per channel), the frame and the burst's encoder
+(`core/mdc/mdc1200.c`, checked against an independent implementation of the same frame) are in
+[mdc1200.md](mdc1200.md). What is still to come is the wiring that keys the burst at PTT press and release.
+
+## 45. Removing truly duplicate channels
+
+A codeplug built by hand, or by several imports, collects copies of the same channel. Each copy carries the same
+warnings as the original, so the Problems tab fills with lines about channels that are one channel, and the real
+problems are harder to find.
+
+The Problems tab's **Remove N duplicate channels** button removes them in one press, after a confirmation. What counts
+as a duplicate is strict: every stored field but the channel's number has to match — frequency (RX and TX), mode, both
+tones, contact, RX group list, colour code, timeslot, bandwidth, power, every flag, and the name. Two channels on the
+same frequency that differ in anything at all — a different name, a tone, a mode — are two channels, and both stay:
+the tool hunts only channel information that is the same twice.
+
+A zone or a scan list that held both keeps the copy that stays (its entry for the removed one is dropped, and a scan
+list's priority channel pointing at it is cleared), the channels are renumbered from 1 over the gaps, and the whole
+thing is one undo step. `model.js`'s `duplicateChannels(m)` is the test: it lists the copies to drop, and
+`tests/w2wfp.test.mjs` covers identical copies, three copies of one channel, and the near-misses that must survive.
+
+## 46. 1.9.10: a radio that crashed on an FM broadcast station starts again
+
+1.9.7 radios tuned into an 88-108 MHz station locked up and restarted into it, forever. 1.9.8 and 1.9.9 did not get
+them out (hardware-dm32.md 8.7 has why the second receiver is not proven to be the cause).
+
+| Part | What it does |
+|---|---|
+| The band | 65-108 MHz stays, on the channel receiver. In 1.9.10-1.9.11, after a crash with no clean run, a saved channel or VFO in it was passed over for the VFO; since 1.9.12 no channel or VFO tunes the band (47) |
+| The start | a saved VFO outside the bands is dropped (as before), and a saved **channel** outside them now starts the VFO instead, saved at once (`radio_sm_init`) |
+| Safe start key | the board's last side key (SK2 on the DM-32) held at power-on, PTT not held: a safe start whatever the crash record says (crash-log.md 3.1) |
+| Safe start | saves its VFO at once; on a build with no VFO it tunes the first channel |
+| Crash count | crashes stay in a row until a start runs 2 minutes; opening the Crash log no longer restarts the count. 2 in a row make a safe start |
+| `bcast_power` | returns with no broadcast receiver, whatever the flags say |
+
+Tests: `radioCoreTest` test_boot_guard, `crashTest`.
+
+Two-tone paging in the same update (paging.md 7): each tone measured over 40 of its cycles in three bins, so a page up
+to 2 % off frequency is heard (it had to be within about 0.2 %); and a channel with no entry in the pager map pages
+nobody, where it used to keep the last channel's decoders listening (the wrong-channel alerts in scan). The EZ
+Importer lists a system page's categories to pick (17.4); the Mac CPS is ad-hoc signed so it opens (guide 1).
+
+## 47. FM radio (1.9.12)
+
+From Will (2026-12-06): broadcast stations are a radio function reached from the menu, as on the radio's own firmware,
+not codeplug channels. Built with `CONFIG_BCAST_FM` on a board with `CAP_BCAST_FM`.
+
+### 47.1 The radio core
+
+| Item | Behavior |
+|---|---|
+| Requests | `RREQ_FMR` (arg: the station's Hz, 0 = end), `RREQ_FMR_STEP` (arg: +1 / -1). `radio_req_fmr`, `radio_req_fmr_step` |
+| The station | `view.fmr`; view.ch is an FM, 25 kHz, receive only channel "FM radio" at the station. The channel or VFO before it (`fmr_ch`, `fmr_vfo`, `fmr_base_mode`) comes back when it ends |
+| Where it plays | the broadcast receiver if the board has one (`board.bcast`), else the channel receiver at its widest filter (airband-and-broadcast.md 4.3). Listened to whatever the squelch (`bcast_listening`), LED off |
+| Starting | refused out of the band, while transmitting or in hotspot mode. A scan or dual watch ends where it started (FM only: the channel isn't watched) |
+| Ending | `RREQ_FMR` 0; PTT (it talks on the channel, `ptt_down`); any request that retunes (channel, zone, VFO, scan, dual watch, hotspot); a codeplug reload |
+| Steps | the broadcast step setting (airband-and-broadcast.md 4.4), wrapping in 87.5-108 MHz. A typed 65-87.5 MHz still plays |
+| Saving | never: `persist()` returns while `view.fmr`, so a start is never on a station |
+| Channels and the VFO | `ch_band_ok`: the band is no channel's or VFO's. The VFO refuses it (typed, copied) and steps past it (`band_wrap`); a saved one starts elsewhere (`boot_skips`); a channel there (an older codeplug's) is silent (`bcast_shut`) and refuses TX |
+
+### 47.2 The screens
+
+| Screen | Keys |
+|---|---|
+| `fmradio` (Menu, the last entry, `UI_FEAT_BCAST`) | Up / Down, the knob: a step. Digits then OK: a station (whole MHz up to three digits, else tenths: 98 = 98.0, 981 = 98.1, 1015 = 101.5). OK: the presets. Long OK: save the station. Back: digits cleared, else the end (`leave`). After PTT the station comes back |
+| `fmpresets` | Save this station, then the presets (up to 20). OK plays one; long OK removes it |
+
+The presets and the last station are on the radio, in the settings area: key 0x804C (u16 LE each, 10 kHz units) and
+0x804D (the last station, the same units), written by the radio (`ui_svc_fmradio.c`). The CPS never writes them; a
+write keeps them (kv.js `areaForWrite`).
+
+### 47.3 The CPS
+
+No broadcast channels. `RADIO_BANDS_HZ` leaves out 65-108 MHz, so the importers skip it; an RX frequency typed there is
+refused (`editor.err.bcast`); a codeplug decoded with channels there has them removed (`decode`, `bcastRemoved`) and the
+editor says so (`editor.bcast_removed`) and marks the codeplug changed, so the next write removes them from the radio.
+An import's go the same way (`change`).
+
+Tests: `radioListenBandsTest` (test_bcast_channel, test_bcast_dead, test_bcast_vfo), `aprsRadioTest`
+test_bcast_channel, `uiFlowTest` (W FM radio flows), `site/tests/w2wfp.test.mjs` and `editor.test.mjs`.
+
+The same update: the page's sidetone plays once the carrier is down (paging.md 6), and the settings area's continuation
+holds about 500 trunked talkgroups (codeplug-settings.md 2.4; 1.9.11).

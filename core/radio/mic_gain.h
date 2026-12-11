@@ -45,4 +45,18 @@ uint8_t radio_mic_gain(void);
 void radio_set_mic_sens(uint8_t sens);
 uint8_t radio_mic_sens(void);
 
+// W2WFP (w2wfp.md 36.4): the microphone gain for a mode of its own. FM, DMR, NXDN and P25 differ enough that one step
+// cannot serve all four: a P25 system that hears the radio too quietly is fixed on P25 alone. MIC_GAIN_MODE_UNSET
+// means the radio's Mic gain (radio_set_mic_gain) is used for that mode, which is what an older radio has
+#define MIC_GAIN_MODE_UNSET	0xFFu
+#define MIC_GAIN_MODES		4u
+void radio_set_mic_gain_for(uint8_t mode, uint8_t step);
+// The step a mode uses now: its own, else the radio's
+uint8_t radio_mic_gain_for(uint8_t mode);
+// The radio is keying a transmission on a channel of this mode (radio_mode_t): its step takes effect before the
+// transmitter opens. Called by every keying (radio_sm.c key_tx)
+void radio_mic_gain_use(uint8_t radio_mode);
+// The mode last used, MIC_GAIN_MODE_*: the one the current gain belongs to
+uint8_t radio_mic_gain_mode(void);
+
 #endif

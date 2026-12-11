@@ -4,6 +4,7 @@
 // settings store, which keeps values in RAM so the Settings screens work before storage-cps lands. A package that
 // owns one of these defines it without the weak attribute and the linker takes that one.
 #include <stddef.h>
+#include <string.h>
 #include "ui_svc.h"
 #include "settings/settings.h"
 
@@ -189,6 +190,49 @@ WEAK bool ui_svc_gps_sat(uint8_t i, ui_gps_sat_t *out) { (void)i; (void)out; ret
 WEAK bool ui_svc_emergency(bool on) { (void)on; return false; }
 WEAK void ui_svc_emergency_dismiss(void) { }
 WEAK bool ui_svc_emergency_active(void) { return false; }
+
+#if CONFIG_PAGER
+// W2WFP paging: ui_svc_pager.c has these in a build with the radio (core/radio/pager.c), and the UI tests link this
+WEAK bool ui_svc_pager_active(void) { return false; }
+WEAK uint32_t ui_svc_pager_left_ms(uint32_t now_ms) { (void)now_ms; return 0; }
+WEAK void ui_svc_pager_dismiss(void) { }
+WEAK bool ui_svc_pager_last(char *name, uint8_t size, uint16_t *a_hz, uint16_t *b_hz)
+{
+	(void)size; (void)a_hz; (void)b_hz;
+	if (name != NULL && size != 0) name[0] = 0;
+	return false;
+}
+WEAK uint8_t ui_svc_pager_count(void) { return 0; }
+WEAK bool ui_svc_pager_info(uint8_t i, char *name, uint8_t size, uint16_t *a_hz, uint16_t *a_ms, uint16_t *b_hz, uint16_t *b_ms)
+{
+	(void)i; (void)size; (void)a_hz; (void)a_ms; (void)b_hz; (void)b_ms;
+	if (name != NULL && size != 0) name[0] = 0;
+	return false;
+}
+WEAK uint8_t ui_svc_pager_send(uint8_t i) { (void)i; return UI_PAGE_NONE; }
+#endif
+#if CONFIG_BCAST_FM
+// W2WFP FM radio: ui_svc_fmradio.c keeps these in the codeplug's settings area; the UI tests keep them here
+static uint32_t stub_fmr[UI_FMR_PRESETS_MAX], stub_fmr_last;
+static uint8_t stub_fmr_n;
+WEAK uint8_t ui_svc_fmr_presets(uint32_t *hz, uint8_t max)
+{
+	uint8_t n = stub_fmr_n < max ? stub_fmr_n : max;
+	memcpy(hz, stub_fmr, n * sizeof hz[0]);
+	return n;
+}
+WEAK bool ui_svc_fmr_presets_set(const uint32_t *hz, uint8_t n)
+{
+	if (n > UI_FMR_PRESETS_MAX)
+		return false;
+	if (n != 0)
+		memcpy(stub_fmr, hz, n * sizeof hz[0]);
+	stub_fmr_n = n;
+	return true;
+}
+WEAK uint32_t ui_svc_fmr_last(void) { return stub_fmr_last; }
+WEAK void ui_svc_fmr_last_set(uint32_t hz) { stub_fmr_last = hz; }
+#endif
 WEAK bool ui_svc_factory_reset(void) { return false; }
 WEAK bool ui_svc_codeplug_answer(uint8_t answer) { (void)answer; return false; }
 

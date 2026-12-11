@@ -18,6 +18,9 @@ export class ChirpError extends Error {
 }
 
 const REQUIRED = ["location", "name", "frequency", "duplex", "offset", "tone", "mode"];
+// Channels a zone made from the file holds: the stock record's 80, which another tool reads whole (records.js
+// ZONE_RECORD). Ours holds 100, and the zone name's " 2" suffix is what CHIRP's users know
+const ZONE_MAX = 80;
 
 // Power: the channel's power byte (open-firmware-cps.md 7.3.3); 0 takes the radio's setting
 const LOW = 3, MID = 6, HIGH = 9;
@@ -143,17 +146,17 @@ export function importRows(m, rows, zoneName = "CHIRP", notes = new Map()) {
 		made.length = LIMITS.channels;
 	}
 	// Channels take numbers in file order, so the radio lists them as CHIRP does. They replace the channels and zones;
-	// contacts and the rest stay. Zones of up to 80 channels: "name", then "name 2", ...
+	// contacts and the rest stay. Zones of up to ZONE_MAX channels: "name", then "name 2", ...
 	made.forEach((c, i) => (c.number = i + 1));
 	const zones = [];
-	for (let i = 0; i < made.length; i += LIMITS.zoneChannels) {
+	for (let i = 0; i < made.length; i += ZONE_MAX) {
 		if (zones.length >= LIMITS.zones) {
 			note("too_many_zones");
 			break;
 		}
-		const n = i / LIMITS.zoneChannels + 1;
+		const n = i / ZONE_MAX + 1;
 		const suffix = n > 1 ? ` ${n}` : "";
-		zones.push({ name: zoneName.slice(0, LIMITS.name - suffix.length) + suffix, channels: made.slice(i, i + LIMITS.zoneChannels), slot: null });
+		zones.push({ name: zoneName.slice(0, LIMITS.name - suffix.length) + suffix, channels: made.slice(i, i + ZONE_MAX), slot: null });
 	}
 	m.channels = made;
 	m.zones = zones;

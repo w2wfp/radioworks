@@ -1529,6 +1529,7 @@
  "editor.qdmr.saved_title": "qdmr YAML 已保存",
  "editor.qdmr.saved_notes": "文件已保存。qdmr 文件没有存放某些设置的位置，因此它们被更改或略去：",
  "editor.qdmr.undo_hint": "撤销会反转整个导入。",
+ "editor.rr.tg_none": "还没有集群系统：请先在“模式/信道”标签页添加一个，再把通话组导入其中。现在导入会把它们归入常规。",
  "editor.chirp.save": "CHIRP 信道列表 (.csv)",
  "editor.chirp.saved_title": "CHIRP CSV 已保存",
  "editor.chirp.saved_notes": "文件已保存。CHIRP 无法容纳部分信道:",
@@ -1569,8 +1570,8 @@
  "editor.qdmr.note.dcs_polarity": "{n} 个 DCS 码被设为正常极性（N）：尚未读取原电台频率的极性。请检查应反相（I）的项目。",
  "editor.qdmr.note.list_cut.one": "{n} 个接收组列表超过 32 个联系人；其余已丢弃。",
  "editor.qdmr.note.list_cut.other": "{n} 个接收组列表超过 32 个联系人；其余已丢弃。",
- "editor.qdmr.note.zone_cut.one": "{n} 个区域超过 80 个信道；其余已丢弃。",
- "editor.qdmr.note.zone_cut.other": "{n} 个区域超过 80 个信道；其余已丢弃。",
+ "editor.qdmr.note.zone_cut.one": "{n} 个区域超过 100 个信道；其余已丢弃。",
+ "editor.qdmr.note.zone_cut.other": "{n} 个区域超过 100 个信道；其余已丢弃。",
  "editor.qdmr.note.path_cut": "{n} 个 APRS 配置的路径条目超过两个；只保留了前两个。",
  "editor.qdmr.note.icon_unknown": "{n} 个 APRS 图标没有对应项；改用汽车图标。",
  "editor.qdmr.note.icon_export": "{n} 个 APRS 符号在 qdmr 中没有对应图标；已在不带图标的情况下保存。",
@@ -2399,5 +2400,12 @@
  "editor.w2.dst_off": "关（全年标准时间）",
  "editor.w2.dst_us": "美国 / 加拿大",
  "editor.w2.dst_eu": "欧洲",
- "editor.w2.dst_help": "电台根据 GPS 日期，在规则日期把时钟拨快或拨回一小时。Zulu 不变。"
+ "editor.w2.dst_help": "电台根据 GPS 日期，在规则日期把时钟拨快或拨回一小时。Zulu 不变。",
+ "editor.rr.cats.title": "要导入的类别（每类可收听的通话组数）：",
+ "editor.rr.cats.all": "全选",
+ "editor.rr.cats.none": "全不选",
+ "editor.rr.sys.too_big_cats": "所选内容超出电台容量：只导入前面的站点和通话组，其余略去。请取消不需要的类别（县、机构），直到此警告消失。",
+ "editor.rr.sys.phase2": "第二阶段：本电台无法解码第二阶段（TDMA）语音，因此略去 {n} 个 TDMA 通话组。第一阶段（FDMA）的通话组会导入并可收听。",
+ "editor.err.bcast": "{mhz} MHz 是 FM 广播:请用电台的 FM 收音机(菜单 > FM 收音机)收听,不要设为信道。",
+ "editor.bcast_removed": "已删除 {n} 个 FM 广播信道:广播电台现在从电台的 FM 收音机(菜单 > FM 收音机)收听。写入 codeplug 即可从电台中删除它们。"
 }

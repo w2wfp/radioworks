@@ -14,7 +14,7 @@ Code: `core/codeplug/codeplug_kv.c` (the area), `core/codeplug/codeplug_keys.c` 
 
 | | |
 |---|---|
-| EEPROM image | 0xE000-0xEFFF: one 4 KB sector, the erase unit (`STORAGE_SECTOR`) |
+| EEPROM image | 0xE000-0xEFFF: one 4 KB sector, the erase unit (`STORAGE_SECTOR`); its continuation at 0xF000-0xFFFF (2.4) |
 | On the wire | as the EEPROM image ([open-firmware-cps.md](open-firmware-cps.md) 7.1): the same address on the STM32 mapping |
 
 Why there:
@@ -23,8 +23,8 @@ Why there:
 - qdmr and the Codeplug Editor transfer the EEPROM image up to 0xB000 and keep the bytes they don't decode. qdmr never
   reads or writes the area.
 - Room on both sides. The open-firmware layout, if it grows, grows up from the zone table: 0xB000-0xDFFF (12 KB) is
-  left for that, so the area isn't the first thing a longer zone table meets. 0xF000-0xFFFF is left for the area's
-  first continuation (2.4).
+  left for that, so the area isn't the first thing a longer zone table meets. 0xF000-0xFFFF is the area's
+  continuation (2.4).
 - The settings store, the journal, the calibration and the native area are elsewhere on every board.
 - Factory reset doesn't touch the open-firmware image, so it keeps the area too.
 - One sector: an edit is one journaled sector rewrite ([settings-store.md](settings-store.md) 4). A power cut leaves
@@ -46,7 +46,7 @@ All values are little endian.
 | 5 | 1 | Header length: 16. Entries start here, so a later version can add header fields that older readers skip |
 | 6 | 2 | Data length: the bytes of entries after the header, at most 4096 minus the header length |
 | 8 | 4 | CRC-32 of the entries (IEEE 802.3, reflected, as `storage_crc32`) |
-| 12 | 4 | Reserved for the continuation (2.4): 0 in a new area, kept as found by a rewrite, not checked by version 1 |
+| 12 | 4 | The continuation's offset in the EEPROM image (2.4), 0 = none. Not in the CRC; a reader before 1.9.10 ignores it |
 
 The version changes only if the entry framing changes so that a version 1 reader would misread it. A reader that
 finds a later version reads the area as empty and refuses to write it, so it never destroys a newer area. Version 0
@@ -78,17 +78,26 @@ tool's bytes, a write cut short outside the journal) reads as an empty area. No 
 | bad | anything else, version 0 included | no key | yes: a new area, the old bytes dropped |
 | newer | our magic and a version above 1 | no key | never, by the radio or a tool (6) |
 
-### 2.4 Continuation (reserved, not built)
+### 2.4 Continuation (W2WFP 1.9.10)
 
-When 4 KB isn't enough, the reserved header bytes 12-15 will name a continuation: another sector with the same
-header and entry format, holding more entries. The bytes give the continuation's offset in the EEPROM image (u32, a
-multiple of 4096; 0 = none), not a fixed address. The first continuation is meant for 0xF000. A continuation's own
-bytes 12-15 name the next one, so later sectors can go wherever the image map has room, with no version change.
+When 4 KB isn't enough, the header bytes 12-15 name a continuation: another sector with the same header and entry
+format, holding more entries. The bytes give the continuation's offset in the EEPROM image (u32, a multiple of 4096;
+0 = none), not a fixed address. This version reads and writes one continuation, at 0xF000; a link to anything else
+is kept as found and not followed. A continuation's own bytes 12-15 are 0. They are not in the CRC (2.1: the CRC
+covers the entries), so the link is set without touching them.
 
-A reader takes a key from the first sector before any continuation, and from a continuation before the one it
-names. A version 1 reader of today ignores the reserved bytes, so it sees only the first sector: keys that live only
-in a continuation read as absent, and the radio keeps its own values (4). A writer that doesn't know the
-continuation keeps the reserved bytes and the header length as it found them.
+| Rule | |
+|---|---|
+| Valid | the area is valid, names 0xF000, and that sector is valid by 2.3. Otherwise there is no continuation |
+| Read | a key's entry in the area counts before one in the continuation |
+| Write (editor) | each entry goes to the area while it fits there, the rest to the continuation (`kv.js` `encodeSectors`). A result that fits in the area alone drops the link and erases the continuation |
+| Write (firmware) | a key only the continuation holds is set there; any other set goes to the area, and one that doesn't fit there goes to the continuation, removed from the area. A remove reaches both. The continuation is written first and the area after it, so a power cut between leaves the area's old entry in force |
+| Full | both sectors full: the write is refused, nothing written |
+| Transfers | the editor reads and writes 0xE000-0xFFFF. A raw write keeps a newer continuation, and a valid one against bytes that are no area; an erased sector is taken (6) |
+
+A reader of only the area (firmware or editor before 1.9.10) sees its keys and none of the continuation's: those read
+as absent, and the radio keeps its own values (4). A channel tag absent that way leaves its channel the safe stand-in
+(channel-modes.md 2.3).
 
 ## 3. Keys
 
@@ -113,7 +122,7 @@ continuation keeps the reserved bytes and the header length as it found them.
 | 0x8008 | KPG systems | string | W2WFP build, the editor's only: its KPG-style systems, per system the protocol, shared squelch and TOT, and name ([w2wfp.md](w2wfp.md) 7) | none: editor data | the W2WFP editor |
 | 0x8009 | KPG personalities | string | W2WFP build, the editor's only: byte n - 1 is channel n's system + 1, 0 none ([w2wfp.md](w2wfp.md) 7) | none: editor data | the W2WFP editor |
 | 0x800A | KPG linked copies | string | W2WFP build, the editor's only: per zone entry that is a linked copy of a personality, the copy's and the personality's channel numbers, u16 each ([w2wfp.md](w2wfp.md) 7) | none: editor data | the W2WFP editor |
-| 0x800B | KPG Group ID Scan | string | W2WFP build, the editor's only: byte i is system i's RX group list number, 0 for each channel's own ([w2wfp.md](w2wfp.md) 9) | none: editor data | the W2WFP editor |
+| 0x800B | KPG Group ID Scan | string | W2WFP build, the editor's only, retired in v1.6.0 (the editor keeps it as read and no longer offers it or puts it on channels: Group ID scan is the channel's own, flag2 bit 0 of its record): byte i is system i's RX group list number, 0 for each channel's own ([w2wfp.md](w2wfp.md) 9) | none: editor data | the W2WFP editor |
 | 0x800C | NXDN FM path | enum | W2WFP build, retired in update 19 (the editor deletes it): NXDN 4800 transmit through the FM path (shaped PCM) instead of the 4FSK modem; bit 0 on, bit 1 inverted, bit 2 the modem's FM filters off; 0-7 ([w2wfp.md](w2wfp.md) 14) | 0: the 4FSK path | the W2WFP build |
 | 0x800D | NXDN FM path level | uint | W2WFP build: the PCM of an outer symbol through the FM path, 0-8000; 0 = the build's default ([w2wfp.md](w2wfp.md) 14) | 0 | the W2WFP build |
 | 0x800E | KPG analog bandwidth | string | W2WFP build, the editor's only: byte i is system i's analog bandwidth for its FM channels, 0 each channel's own, 1 Narrow (12.5 kHz), 2 Wide (25 kHz) ([w2wfp.md](w2wfp.md) 15) | none: editor data | the W2WFP editor |
@@ -152,6 +161,24 @@ continuation keeps the reserved bytes and the header length as it found them.
 | 0x0800 | Short data poll | record list | 0x0800-0x08FF: DMR Tier III system n's short data poll format, size and the radio's reply ([dmr-trunking-codeplug.md](dmr-trunking-codeplug.md) 5) | none: ISO 8 bit, 4 blocks, no reply | Tier III trunking in the build (`CONFIG_DMR_TRUNK`) |
 | 0x0900 | Supplementary data | record list | 0x0900-0x09FF: the supplementary user data format and octets the radio offers with each call on DMR Tier III system n ([dmr-trunking-codeplug.md](dmr-trunking-codeplug.md) 5) | none: no data offered | Tier III supplementary data in the build (`CONFIG_DMR_TRUNK_SUPL`) |
 | 0x0A00 | Mode settings | record list | 0x0A00-0x0AFF: kind n's radio-wide record ([channel-modes.md](channel-modes.md) 5.5) | none | the kind built |
+| 0x0B00 | Pagers | record list | 0x0B00 + i: pager i's two-tone / QCII kind, cap code, tones and lengths, contiguous ([paging.md](paging.md) 3.1) | CPS Paging tab | paging in the build (`CONFIG_PAGER`) |
+| 0x803C | MDC ID | uint | W2WFP build: the radio's MDC-1200 unit ID, 0-65535, typed and shown as its four hexadecimal digits; every burst carries it; 0 = none ([mdc1200.md](mdc1200.md) 3) | none (a codeplug setting) | `CONFIG_FM` |
+| 0x8048 | Pager gap | uint | W2WFP build: the silence between a page's tones, ms, 0-2000; every page keys with it ([paging.md](paging.md) 3) | 0 | `CONFIG_PAGER` |
+| 0x8049 | Pager first tone delay | uint | the silence before a page's first tone, ms, 0-2000 | 0 | `CONFIG_PAGER` |
+| 0x804A | Pager sidetone | enum | the page played through the speaker as it goes out: 1 on, 0 or absent off | none | `CONFIG_BEEP` and `CONFIG_PAGER` |
+| 0x804C | FM radio presets | string | W2WFP build: the FM radio's presets, u16 LE each in 10 kHz units (9810 = 98.1 MHz), at most 20 ([w2wfp.md](w2wfp.md) 47). Written by the radio, never by the CPS | none (the radio) | `CONFIG_BCAST_FM` |
+| 0x804D | FM radio station | uint | W2WFP build: the FM radio's last station, 10 kHz units (u16 LE) | none (the radio) | `CONFIG_BCAST_FM` |
+| 0x8047 | MDC sidetone | enum | W2WFP build: a short beep after a release burst, 1 on, 0 or absent off ([mdc1200.md](mdc1200.md) 2) | none | `CONFIG_BEEP` and `CONFIG_FM` |
+| 0x803D | Channel MDC mode | string | W2WFP build: byte n - 1 is channel n's MDC-1200 mode: 0 off, 1 on PTT press, 2 on release, 3 both ([mdc1200.md](mdc1200.md) 3) | none | `CONFIG_FM` |
+| 0x803E | Channel MDC ID | string | W2WFP build, retired in v1.9.3: channel n's own MDC unit ID of earlier versions (two bytes each, u16 little endian) was replaced by the one radio-wide ID; read as absent, never written, dropped on a save ([mdc1200.md](mdc1200.md) 3) | none | `CONFIG_FM` |
+| 0x803F | Mic gain FM | uint | W2WFP build: FM's microphone gain, 0-10, 2 dB a step as 0x802E; absent = the radio's Mic gain ([w2wfp.md](w2wfp.md) 36.4) | none | `CONFIG_FM` |
+| 0x8040 | Mic gain DMR | uint | DMR's (as 0x803F) | none | `CONFIG_DMR` |
+| 0x8041 | Mic gain NXDN | uint | NXDN's (as 0x803F) | none | `CONFIG_NXDN` |
+| 0x8042 | Mic gain P25 | uint | P25's (as 0x803F) | none | `CONFIG_P25` |
+| 0x8044 | Pager names | string | a count of pagers, then a length byte and its UTF-8 name each, by index ([paging.md](paging.md) 3.1) | CPS Paging tab | `CONFIG_PAGER` |
+| 0x8045 | Channel pager | string | byte n - 1 = pager index + 1 for channel n (0: none), trimmed after the last one given ([paging.md](paging.md) 3.1) | Mode/Channel's Pager row | `CONFIG_PAGER` |
+| 0x8046 | Pager alert sound | record | a count of 1-3 tones, then each frequency and length (u16 LE), ([paging.md](paging.md) 5.2) | CPS Paging tab | `CONFIG_PAGER` |
+| 0x8043 | Contact MDC | string | W2WFP build: byte n - 1 = 1 for contact n of mode MDC 1200, its ID an MDC unit ID ([mdc1200.md](mdc1200.md) 3); the radio names no digital call from one | none | `CONFIG_FM` |
 | 0x1000 | Targets | record list | 0x1000-0x17FF: call targets the contact record can't hold ([channel-modes.md](channel-modes.md) 5.2) | none | a kind that uses them built |
 | 0x1800 | Target lists | record list | 0x1800-0x18FF: receive lists of targets ([channel-modes.md](channel-modes.md) 5.3) | none | a kind that uses them built |
 | 0x1900 | Traffic keys | record list | 0x1900-0x1CFF: keys that encrypt traffic, each a system's ([channel-modes.md](channel-modes.md) 5.4) | none | a type that uses them built |

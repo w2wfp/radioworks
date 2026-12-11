@@ -262,6 +262,9 @@ bool ui_list_body_fits(const ui_state_t *s, const ui_list_t *l);
 
 // The boot screen: the mark, the name, the owner's two boot text lines (empty: left out), board and version
 void ui_draw_splash(const char *board_name, const char *version, const char *line1, const char *line2);
+// W2WFP (crash-log.md 3.2): the last crash in place of the start screen, so a photo of a radio that keeps restarting
+// shows why without a menu. what: crash_summary's text; count: crashes in a row
+void ui_draw_splash_crash(const char *board_name, const char *version, const char *what, uint8_t count);
 void ui_draw_home(const radio_view_t *v, const ui_state_t *s);
 #if CONFIG_DUAL_WATCH
 // Home while dual watch runs: both channels, each with its frequency, which one PTT uses (PTT) and which one a call is
@@ -279,6 +282,10 @@ void ui_draw_incoming_call(const radio_view_t *v, const ui_state_t *s, const cha
 #endif
 // Received emergency: full screen, the caller, how to acknowledge
 void ui_draw_emergency(const radio_view_t *v, const ui_state_t *s, uint32_t id, const char *name);
+// W2WFP (paging.md 5): the page heard. The whole screen flashes red and white every 400 ms whatever the theme, the
+// words on it carry it on a one bit panel too: the pager's name, its tones, and how long is left
+void ui_draw_pager(const radio_view_t *v, const ui_state_t *s, const char *name, uint16_t a_hz, uint16_t b_hz,
+		   uint32_t left_ms);
 // W2WFP (w2wfp.md 32): the channel's title as Home shows it: in a trunked talk group scan, the scan's channel of the
 // group heard while it is heard, else the channel's name
 const char *ui_title(const radio_view_t *v);
@@ -286,6 +293,18 @@ const char *ui_title(const radio_view_t *v);
 // W2WFP display styles (docs/spec/w2wfp.md 30): Home drawn as a one-channel radio of another kind, in the light
 // (Bright mode) or dark (Dark mode) theme. Standard is the Home above, untouched
 enum { UI_W2_STYLE_STANDARD, UI_W2_STYLE_TACTICAL, UI_W2_STYLE_MODERN, UI_W2_STYLE_COUNT };
+// A stored or chosen style as this build shows it: out of range is the first style; Standard is Tactical in a build
+// without it (CONFIG_W2_STYLE_STANDARD=n), so nothing a codeplug or menu holds brings it back
+static inline uint8_t ui_w2_style_valid(int v)
+{
+	if (v < 0 || v >= UI_W2_STYLE_COUNT)
+		v = UI_W2_STYLE_STANDARD;
+#if !CONFIG_W2_STYLE_STANDARD
+	if (v == UI_W2_STYLE_STANDARD)
+		v = UI_W2_STYLE_TACTICAL;
+#endif
+	return (uint8_t)v;
+}
 // What a style's Home shows, gathered from the view the way the standard screens read it (ui_screens.c)
 typedef struct {
 	const char *proto;		// "FM", "DMR", "P25", "NXDN"
@@ -303,6 +322,12 @@ typedef struct {
 	uint8_t hh, mm;
 	uint8_t color;			// RX: the caller's contact color, else its talkgroup's (1-15), 0 none (w2wfp.md 38)
 	bool gps_fix;
+	// What Standard's Home says and a style must too: a call heard but not played ("Encrypted: not played", "Other TG:
+	// not played") while RX, else a trunked channel's state ("Finding system", "Control channel", "Following TG 201")
+	// Points at static text (the UI task's alone), NULL for none: the facts live on the UI task's stack, which has no
+	// room for another buffer
+	const char *note;
+	bool note_warn;		// the note is a refusal or a problem (Standard draws it in the warning color)
 } ui_w2_facts_t;
 // A style's power word: D while the channel takes the radio's own power (its record asks for the default level and no
 // temporary power change is in force), else L, M or H for the part of the range the level sits in, the lowest L and the

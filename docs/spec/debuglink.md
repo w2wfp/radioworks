@@ -1078,6 +1078,36 @@ board map has a dedicated satellite area. It has no raw-address access. The oper
 capacity and atomic commit behavior are specified in [satellite.md](satellite.md) 6. The command returns
 `DL_ST_UNAVAILABLE` when the feature or usable area is absent.
 
+### 3.31 DMRLOG
+
+`DL_CMD_DMRLOG` (`0x29`): the DMR receive log, for recording a control channel the firmware has no decoder for
+(`CONFIG_DMR_RX_LOG`, on with the debug link; `DL_ST_UNAVAILABLE` without it). While on, every burst the modem hands
+the call stack but voice and idle bursts is kept as received: any color code, either slot, before the stack filters it,
+never while the radio transmits. The ring holds 64 records (2 KB from the RTOS heap, only while on); when the host reads
+too slowly the newest bursts are dropped and counted. `tools/dmr_rxlog.py` records it to a JSON lines file.
+
+Every reply after the status: on u8, bursts seen u32, bursts dropped u32 (little endian).
+
+| Op | Request after it | Reply after the counts |
+|---|---|---|
+| 1 START | none | none (`DL_ST_BUSY`: no memory) |
+| 2 STOP | none | none |
+| 3 STATUS | none | none |
+| 4 READ | none | count u8, then count records, oldest first, as many as the reply holds |
+
+A record, 32 bytes:
+
+| Offset | Field |
+|---|---|
+| 0 | the stack's time, ms, u32 |
+| 4 | burst kind (`dmr_burst_kind_t`: 3 CSBK, 4 and 5 MBC, 6 data header, 7 rate 1/2, 8 rate 3/4, 10 rate 1, 11 USBD; 0 PI header, 1 voice LC header, 2 terminator) |
+| 5 | slot << 4 \| color code (slot 0: unknown) |
+| 6 | sync (`dmr_sync_family_t`: 1 MS, 2 BS, 3 and 4 direct mode slot 1 and 2) |
+| 7 | flags: bit 0 CRC passed, bit 1 the LC is valid |
+| 8 | payload length as received |
+| 9 | RSSI, dBm, i8 (0: unknown) |
+| 12 | the payload's first 20 octets (a rate 1/2 burst's 12 whole), zero filled |
+
 ## 4. Safety
 
 - PTT: a firmware time-out on every injected PTT (10 s maximum); the host tool refuses longer holds; the radio
@@ -1094,6 +1124,7 @@ capacity and atomic commit behavior are specified in [satellite.md](satellite.md
 - RX2 BRIDGE and RESTART need their token and are refused while transmitting. The bridge keeps the transmitter off
   and ends in a restart (3.22).
 - HWOPT SET is refused while transmitting (3.25).
+- DMRLOG only listens: it keys nothing and leaves every burst to the call stack as before (3.31).
 - SUPPORT only reads, and HASH reads at most 32 KB of program flash per request (3.29).
 - AIR (bench builds only) keys the transmitter only through the radio core, which applies its transmit checks and the
   lowest power level; without the core's hook TX_KEY is unavailable (3.28).
