@@ -19,6 +19,12 @@ on:
   # be merged; the CPS programs, the test build and the web CPS are only built for pushes and tags
   pull_request:
 
+# One run at a time per branch or pull request: a newer push cancels the run before it, which would otherwise finish
+# later and replace the newer test build with older files (four merges in a row did this). Tag runs are never cancelled
+concurrency:
+  group: w2wfp-dm32-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
 permissions:
   contents: read
   packages: read
