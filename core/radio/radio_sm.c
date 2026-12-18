@@ -6259,8 +6259,8 @@ static void tscan_walk(radio_sm_t *sm, bool (*fn)(void *ctx, uint16_t num), void
 // check's restart). The radio task's
 static struct {
 	uint8_t n;
-	uint16_t ids[RADIO_P25_TRUNK_GROUPS];
-	uint16_t nums[RADIO_P25_TRUNK_GROUPS];
+	uint16_t ids[CODEPLUG_ZONE_MAX];
+	uint16_t nums[CODEPLUG_ZONE_MAX];
 } tscan_found;
 
 typedef struct {
@@ -6276,7 +6276,7 @@ static bool tscan_add(void *ctx, uint16_t num)
 		tscan_found.ids[tscan_found.n] = tg;
 		tscan_found.nums[tscan_found.n++] = num;
 	}
-	return tscan_found.n < RADIO_P25_TRUNK_GROUPS;
+	return tscan_found.n < CODEPLUG_ZONE_MAX;
 }
 
 static bool tscan_start(radio_sm_t *sm)

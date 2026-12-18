@@ -753,16 +753,19 @@ any talk group in its list from the control channel (as a Harris or Kenwood trun
 talk group (the channel's own) or every one.
 
 - **RX group list** (`radio_p25.c` trunk_params): a trunked channel also follows the group contacts of its RX group
-  list (up to `RADIO_P25_TRUNK_GROUPS`, 64; P25 talk groups are 16 bits), always.
+  list (up to `CODEPLUG_LIST_LEN`, 32; P25 talk groups are 16 bits), always.
 - **Scan** (`radio_sm.c` tscan_start): Scan on a P25 trunked channel no longer looks for stops. The radio stays on the
   control channel and also follows the talk groups of the zone's channels (or its scan list's entries) that are
-  channels of the same trunked system, skipping those marked Scan Skip. The view shows a zone scan holding the channel.
+  channels of the same trunked system, skipping those marked Scan Skip. The scan's list takes a whole zone: up to
+  `CODEPLUG_ZONE_MAX` (100) talk groups, plus the RX group list's (`RADIO_P25_TRUNK_GROUPS`, 132). The view shows a
+  zone scan holding the channel.
   Scan again (or Stop), another channel, the VFO or the engine stopping ends it, and the channel's own talk groups stay.
 - Conventional channels in the zone or list aren't visited while scanning a trunked system: one receiver can't watch
   both.
 
 Tests: `tests/host/radioCoreTest.c` test_p25_trunk_scan (another channel's talk group not followed, then followed while
-scanning, a talk group outside the zone never, stop and channel change end it, the RX group list's followed).
+scanning, a talk group outside the zone never, stop and channel change end it, the RX group list's followed) and
+test_p25_trunk_scan_zone100 (a zone of 100 talk groups: the 100th's talk group is followed while scanning).
 
 ## 27. P25 trunked: the reply on the same voice channel
 
