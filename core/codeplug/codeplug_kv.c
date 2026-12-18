@@ -332,6 +332,7 @@ static int kv_next_at(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_
 	if (ok && c->sec == 1) {
 		ok = walk_data(c, 0, &data0);
 	}
+	const bool bm = (unsigned)(c->hi - c->lo) < 256u;	// the duplicate bitmap covers the range
 	while (ok && found < 0) {
 		uint8_t e[ENTRY_HDR];
 		if (c->at >= c->len[c->sec]) {
@@ -377,15 +378,28 @@ static int kv_next_at(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_
 			continue;
 		}
 		if (!c->all) {
-			if (c->first == CODEPLUG_KV_NONE) {
-				c->first = (uint16_t)at;
-			} else if (seen_flash(data, c->first, at, k)) {
-				continue;	// a later entry of a key: no reader takes it (docs/spec/codeplug-settings.md 4)
-			}
-			if (c->sec == 0) {
-				c->any0 = 1;
-			} else if (c->any0 && seen_flash(data0, 0, c->len[0], k)) {
-				continue;	// the area's entry counts
+			if (bm) {
+				// Range of at most 256 keys: the cursor's own bitmap, both sectors in the one
+				uint16_t bit = (uint16_t)(k - c->lo);
+				uint8_t m = (uint8_t)(1u << (bit & 7u));
+				if (c->seen[bit >> 3] & m) {
+					continue;	// a later entry of a key: no reader takes it (docs/spec/codeplug-settings.md 4)
+				}
+				c->seen[bit >> 3] |= m;
+				if (c->first == CODEPLUG_KV_NONE) {
+					c->first = (uint16_t)at;
+				}
+			} else {
+				if (c->first == CODEPLUG_KV_NONE) {
+					c->first = (uint16_t)at;
+				} else if (seen_flash(data, c->first, at, k)) {
+					continue;	// a later entry of a key: no reader takes it (docs/spec/codeplug-settings.md 4)
+				}
+				if (c->sec == 0) {
+					c->any0 = 1;
+				} else if (c->any0 && seen_flash(data0, 0, c->len[0], k)) {
+					continue;	// the area's entry counts
+				}
 			}
 		}
 		uint16_t from = skip < n ? skip : n, left = (uint16_t)(n - from);
@@ -469,8 +483,8 @@ bool codeplug_kv_keep(uint32_t addr, const uint8_t *sector)
 		return s == CODEPLUG_KV_NEWER || (s == CODEPLUG_KV_VALID && codeplug_kv_check(sector) != CODEPLUG_KV_VALID);
 	}
 	if (cont_addr(&c) && addr == c) {
-		// The continuation, linked or not: a newer one stays, and a valid one isn't replaced by bytes that are no
-		// area (an erased sector is: a file whose area needs none clears it)
+		// The continuation, linked or not: a newer one stays, and a valid one isn't replaced by bytes that are not
+		// an area (an erased sector is: a file whose area needs none clears it)
 		storage_lock();
 		codeplug_kv_state_t s = check_at(c, &data, &len, &count, &crc, &link);
 		storage_unlock();

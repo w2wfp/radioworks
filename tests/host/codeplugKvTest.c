@@ -475,6 +475,80 @@ static void test_walk(void)
 	CHECK(walk < 4u * get);		// 15 more entries for less than four lookups' reads
 }
 
+// A valid sector at addr with the data given (its continuation link left zero)
+static void raw_sector(uint32_t addr, const uint8_t *data, uint16_t len)
+{
+	uint8_t *s = &sim_flash_data[addr];
+	memset(s, 0xFF, STORAGE_SECTOR);
+	put32(&s[0], CODEPLUG_KV_MAGIC);
+	s[4] = 1;
+	s[5] = 16;
+	put16(&s[6], len);
+	put32(&s[8], storage_crc32(0, data, len));
+	memset(&s[12], 0, 4);
+	memcpy(&s[16], data, len);
+}
+
+// The walk's duplicate bitmap (a range of at most 256 keys, the area and its continuation in the one) gives the same
+// rows in the same order as the flash lookup a wider range takes: duplicates in the area, in the continuation, and
+// the area's entry over the continuation's
+static void test_walk_bitmap(void)
+{
+	fresh();
+	uint8_t d[96], v[8];
+	uint16_t len = 0;
+	len += entry(&d[len], 0x7105, "e", 1);
+	len += entry(&d[len], 0x7100, "a", 1);
+	len += entry(&d[len], 0x71FF, "z", 1);	// the 256-key range's last key
+	len += entry(&d[len], 0x7105, "E", 1);	// a duplicate in the area: skipped
+	len += entry(&d[len], 0x7200, "o", 1);	// outside the 256-key range
+	len += entry(&d[len], 0x7101, "b", 1);
+	raw_area(d, len, 1, 16, false);
+	uint8_t d1[64];
+	uint16_t len1 = 0;
+	len1 += entry(&d1[len1], 0x7105, "X", 1);	// the area's counts
+	len1 += entry(&d1[len1], 0x7101, "B", 1);	// the area's counts
+	len1 += entry(&d1[len1], 0x7102, "c", 1);
+	len1 += entry(&d1[len1], 0x7102, "C", 1);	// a duplicate in the continuation: skipped
+	raw_sector(EE + CODEPLUG_KV_CONT, d1, len1);
+	put32(&sim_flash_data[AREA + 12], CODEPLUG_KV_CONT);
+
+	const uint16_t want[] = { 0x7105, 0x7100, 0x71FF, 0x7101, 0x7102 };
+	const uint16_t want_wide[] = { 0x7105, 0x7100, 0x71FF, 0x7200, 0x7101, 0x7102 };
+	codeplug_kv_cursor_t c;
+	uint16_t k, got[12];
+	unsigned n;
+
+	// 256 keys: the bitmap
+	codeplug_kv_begin(&c, 0x7100, 0x71FF);
+	for (n = 0; n < 8 && codeplug_kv_next(&c, &k, v, sizeof(v)) >= 0;)
+		got[n++] = k;
+	CHECK(n == 5 && memcmp(got, want, sizeof want) == 0);
+
+	// 257 keys: looked up in flash, the same rows and order, plus the one key the wider range adds
+	codeplug_kv_begin(&c, 0x7100, 0x7200);
+	for (n = 0; n < 8 && codeplug_kv_next(&c, &k, v, sizeof(v)) >= 0;)
+		got[n++] = k;
+	CHECK(n == 6 && memcmp(got, want_wide, sizeof want_wide) == 0);
+
+	// the values are the area's: its entry is the first
+	codeplug_kv_begin(&c, 0x7100, 0x71FF);
+	CHECK(codeplug_kv_next(&c, &k, v, sizeof(v)) == 1 && k == 0x7105 && v[0] == 'e');
+	CHECK(codeplug_kv_next(&c, &k, v, sizeof(v)) == 1 && k == 0x7100 && v[0] == 'a');
+	CHECK(codeplug_kv_next(&c, &k, v, sizeof(v)) == 1 && k == 0x71FF && v[0] == 'z');
+	CHECK(codeplug_kv_next(&c, &k, v, sizeof(v)) == 1 && k == 0x7101 && v[0] == 'b');
+	CHECK(codeplug_kv_next(&c, &k, v, sizeof(v)) == 1 && k == 0x7102 && v[0] == 'c');
+	CHECK(codeplug_kv_next(&c, &k, v, sizeof(v)) == -1);
+
+	// ranges with nothing in them, and a walk with duplicates allowed (all): every stored entry in range
+	codeplug_kv_begin(&c, 0x0100, 0x01FF);
+	CHECK(codeplug_kv_next(&c, &k, v, sizeof(v)) == -1);
+	codeplug_kv_begin_all(&c, 0x7100, 0x71FF);
+	for (n = 0; n < 12 && codeplug_kv_next(&c, &k, v, sizeof(v)) >= 0;)
+		got[n++] = k;
+	CHECK(n == 9 && got[2] == 0x71FF && got[3] == 0x7105 && got[4] == 0x7101 && got[8] == 0x7102);
+}
+
 // A sector found valid isn't read whole again for its CRC while its header reads the same: a lookup on a full area
 // reads a header and the entries up to the key. A header that changes (another tool's area) is checked whole again
 static void test_checked(void)
@@ -765,6 +839,7 @@ int main(void)
 	test_batch();
 	test_remove();
 	test_walk();
+	test_walk_bitmap();
 	test_get_at();
 	test_keep();
 	test_scalar();

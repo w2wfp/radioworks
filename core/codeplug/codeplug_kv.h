@@ -235,6 +235,8 @@ typedef struct {
 	uint16_t lo, hi;
 	uint8_t any0;		// an entry in range in the area: the continuation's are checked against it
 	uint8_t all;		// every stored entry, duplicates too: the caller keeps its own (codeplug_kv_begin_all)
+	uint8_t seen[32];	// the keys in range already yielded, one bit each (k - lo): a walk whose range is at most 256
+				// keys (hi - lo < 256); a wider range's duplicates are looked up in flash instead
 } codeplug_kv_cursor_t;
 #define CODEPLUG_KV_NONE	0xFFFFu
 void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi);
