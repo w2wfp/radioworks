@@ -113,6 +113,68 @@ static void modulate(const air_profile_t *p, double ppm)
 	}
 }
 
+// CQPSK (TIA-102.BAAA-A 9.4): the raised cosine filter H(f) alone (no inverse sinc shaper) on the I and Q of the
+// four phase steps. A run of one symbol sits at unit amplitude.
+static void make_cqpsk_pulse(double *h, int osr, double alpha)
+{
+	int n = 2 * SPAN * osr + 1;
+	double rate = (double)FS / osr, sum = 0;
+
+	for (int i = 0; i < n; i++) {
+		double t = (double)(i - SPAN * osr) / FS, v = 0;
+		double f1 = rate * (1 - alpha) / 2, f2 = rate * (1 + alpha) / 2;
+
+		for (double f = 2.5; f < f2; f += 5) {
+			double hf = f < f1 ? 1 : 0.5 + 0.5 * cos(M_PI * (f - f1) / (f2 - f1));
+
+			v += hf * cos(2 * M_PI * f * t);
+		}
+		h[i] = v;
+		sum += v;
+	}
+	for (int i = 0; i < n; i++)
+		h[i] *= osr / sum;
+}
+
+// air[] to wave[] for CQPSK: the complex I/Q signal through the pulse, then the frequency discriminator's output
+// (the phase step a sample). The symbol clock is ppm fast, as modulate()
+static void modulate_cqpsk(const air_profile_t *p, double ppm)
+{
+	static double zr[WAVE_MAX], zi[WAVE_MAX];
+	static double h[2 * SPAN * 100 + 1];
+	int osr = FS / p->sym_rate;
+	double phi = 0;
+
+	make_cqpsk_pulse(h, osr, 0.2);
+	wave_n = LEAD + air_n * (uint32_t)osr + LEAD;
+	memset(zr, 0, wave_n * sizeof(double));
+	memset(zi, 0, wave_n * sizeof(double));
+	for (uint32_t k = 0; k < air_n; k++) {
+		long at = LEAD + lround(k * osr / (1 + ppm * 1e-6)) - SPAN * osr;
+		double cr, ci;
+
+		phi += air_sym_level(air[k]) * M_PI / 4;
+		if (phi > M_PI)
+			phi -= 2 * M_PI;
+		else if (phi < -M_PI)
+			phi += 2 * M_PI;
+		cr = cos(phi);
+		ci = sin(phi);
+		for (int i = 0; i <= 2 * SPAN * osr; i++)
+			if (at + i >= 0 && at + i < (long)wave_n) {
+				zr[at + i] += cr * h[i];
+				zi[at + i] += ci * h[i];
+			}
+	}
+	wave[0] = 0;
+	for (uint32_t n = 1; n < wave_n; n++) {
+		double re = zr[n] * zr[n - 1] + zi[n] * zi[n - 1];
+		double im = zi[n] * zr[n - 1] - zr[n] * zi[n - 1];
+
+		wave[n] = atan2(im, re) * FS / (2 * M_PI);
+	}
+}
+
 // The model sample of symbol k's center
 static double sym_at(const air_profile_t *p, uint32_t k)
 {
@@ -523,6 +585,44 @@ static void testShapes(void)
 	CHECK(out_nsync == 7, "2-level: %u syncs", out_nsync);
 }
 
+// CQPSK through the discriminator: a P25 Phase 1 channel using CQPSK has the same four levels and sync as C4FM. The
+// linear I/Q signal passes near zero on some symbols, where the discriminator slips a whole phase turn (2 pi, 8
+// level units): the integrate and dump of that turn must be wrapped back to the symbol's level. The DM-32's 3.2 kHz
+// copy and an unknown scale, every tap phase.
+static void testCqpsk(void)
+{
+	air_profile_t p = p25_air_mode.profile;
+	air_softmodem_t m;
+	uint32_t nerr, ncmp, worst = 0;
+	double rms, worst_pct = 0;
+
+	air_stream(&p, 0, 4400, 100, 864);
+	modulate_cqpsk(&p, 0);
+	for (uint32_t phase = 0; phase < 30; phase++) {
+		sample_tap(8000, phase, 3200, 2000, 0, 0);
+		CHECK(air_softmodem_rx_open(&m, &p, 8000, 0, 0, on_chunk, NULL), "CQPSK open");
+		out_reset();
+		feed(&m, 8000, 0, tap_n, 256);
+		CHECK(out_nsync == 5, "CQPSK phase %u: %u syncs", phase, out_nsync);
+		if (!compare(&p, 100, 864, &nerr, &ncmp, &rms))
+			continue;
+		CHECK(nerr * 400 <= ncmp, "CQPSK phase %u: %u errors in %u", phase, nerr, ncmp);	// under 0.25 %
+		if (nerr > worst) {
+			worst = nerr;
+			worst_pct = 100.0 * nerr / ncmp;
+		}
+	}
+	printf("  CQPSK clean: worst %u errors (%.2f %%) over 30 tap phases\n", worst, worst_pct);
+	// Noise at the tap, a known scale
+	sample_tap(8000, 7, 3200, 2000, 0, 200);
+	CHECK(air_softmodem_rx_open(&m, &p, 8000, 2000, 0, on_chunk, NULL), "CQPSK open noise");
+	out_reset();
+	feed(&m, 8000, 0, tap_n, 256);
+	CHECK(compare(&p, 100, 864, &nerr, &ncmp, &rms) && out_nsync == 5, "CQPSK noise: %u syncs", out_nsync);
+	CHECK(nerr * 250 <= ncmp, "CQPSK noise: %u errors in %u", nerr, ncmp);	// under 0.4 %
+	printf("  CQPSK noise: %u errors of %u (%.2f %%)\n", nerr, ncmp, 100.0 * nerr / ncmp);
+}
+
 // ── A P25 call through the tap, the modem, the framer and the receive hooks ──
 static p25_rx_unit_t got[40];
 static uint8_t got_air[40][P25_UNIT_BYTES_MAX];
@@ -551,12 +651,15 @@ static void testCall(void)
 	static uint8_t fbuf[P25_UNIT_BYTES_MAX];
 	static int8_t fsoft[P25_UNIT_SYMS_MAX];
 	// quiet: samples of unmodulated carrier between the noise and the call, as many transmitters key up
-	static const struct { double cpk, off, sigma; uint16_t told, quiet; uint8_t units_min; const char *what; } t[] = {
-		{ 2000, 0, 0, 2000, 0, 6, "clean" },
-		{ 1700, 800, 250, 2000, 0, 6, "low, offset, noise" },
-		{ 2000, -500, 350, 0, 0, 5, "unknown scale, noise" },	// the header can go while the level settles
+	static const struct { double cpk, off, sigma; uint16_t told, quiet; uint8_t units_min, cqpsk; const char *what; } t[] = {
+		{ 2000, 0, 0, 2000, 0, 6, 0, "clean" },
+		{ 1700, 800, 250, 2000, 0, 6, 0, "low, offset, noise" },
+		{ 2000, -500, 350, 0, 0, 5, 0, "unknown scale, noise" },	// the header can go while the level settles
 		// The discriminator goes quiet before the call: the level the modem follows must not lag it
-		{ 2000, -500, 100, 0, 4000, 6, "unknown scale, quiet carrier first" },
+		{ 2000, -500, 100, 0, 4000, 6, 0, "unknown scale, quiet carrier first" },
+		// The same call on a CQPSK transmitter: its phase slips must not break voice frames
+		{ 2000, 0, 0, 0, 0, 6, 1, "CQPSK clean" },
+		{ 2000, -500, 150, 0, 0, 6, 1, "CQPSK unknown scale, noise" },
 	};
 	uint8_t unit[P25_UNIT_BYTES_MAX], hdr[P25_HDR_BYTES], lcraw[P25_LC_BYTES], es[P25_ES_BYTES], out[16];
 	uint8_t voice[4][P25_VOICE_FRAMES][P25_IMBE_BYTES];
@@ -599,13 +702,17 @@ static void testCall(void)
 	for (uint16_t i = 0; i < 20; i++)
 		air[air_n++] = (uint8_t)((i & 2) ? 3 : 1);
 	call_to = air_n;
-	modulate(&p, 0);
-
 	for (uint8_t i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
 		static int16_t all[WAVE_MAX / 30 + 16000];
-		uint32_t n = 0, lead = 6000, phase = 3 + 8 * i, first, last;
+		uint32_t n = 0, lead = 6000, phase = (3u + 8u * i) % 30u, first, last;
 		uint8_t bad_voice = 0, k0;
 
+		if (i == 0 || t[i].cqpsk != t[i - 1].cqpsk) {
+			if (t[i].cqpsk)
+				modulate_cqpsk(&p, 0);
+			else
+				modulate(&p, 0);
+		}
 		sample_tap(8000, phase, 3600, t[i].cpk, t[i].off, t[i].sigma);
 		// No carrier before and after: discriminator noise, well above the signal's deviation
 		first = (uint32_t)((sym_at(&p, call_from) - phase - LPF_HALF) / 30);
@@ -640,7 +747,8 @@ static void testCall(void)
 			double want = (lead + t[i].quiet - (double)first) * 125 + model_us(phase, sym_at(&p, at[k]));
 			double d = (double)(uint32_t)(u->t_us - T0) - want;
 
-			CHECK(fabs(d) < 30, "%s unit %u: time off %.0f us", t[i].what, k, d);
+			// A phase-step symbol (CQPSK) fits half a symbol before the pulse's center: the end of its integrate window
+			CHECK(fabs(d + (t[i].cqpsk ? 104.17 : 0)) < 40, "%s unit %u: time off %.0f us", t[i].what, k, d);
 			if (k == 0) {
 				CHECK(u->duid == P25_DUID_HDU && p25_hdu_get(got_air[g], out) >= 0 && !memcmp(out, hdr, P25_HDR_BYTES), "%s: HDU", t[i].what);
 			} else if (k == 5) {
@@ -790,6 +898,7 @@ int main(void)
 	testNoise();
 	testGate();
 	testShapes();
+	testCqpsk();
 	testCall();
 	testHole();
 	testEq();

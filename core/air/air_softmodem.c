@@ -41,6 +41,7 @@ _Static_assert((EQ_MAX & (EQ_MAX - 1)) == 0, "the equalizer's ring is a power of
 #define LVL_MIN_KNOWN	(LVL_NOM * 7 / 12)	// as the framer's limits
 #define LVL_MIN_TRACKED	(LVL_NOM / 4)		// the tracked level sits low after noise: the fit corrects it
 #define OFF_MAX		(LINE_LVL * 3 / 2 * 256)	// half the outer level
+#define SLIP_WRAP	(AIR_SOFT_OUTER * 3 / 2)	// 4.5 level units: a slipped phase-step symbol is at least 5 units out
 #define TRACK_SHIFT_MIN	4
 #define TRACK_SHIFT_MAX	10
 #define HOLE_US		2000			// input time off by more: samples were lost
@@ -496,6 +497,13 @@ SM_HOT static void emit(air_softmodem_t *m, uint32_t t_us)
 		e = m->base + (((v - d) * 16) >> (v > BASE_OVER || v < -BASE_OVER ? BASE_OVER_SHIFT : BASE_SHIFT));
 		m->base = (int16_t)fxp_clamp(e, -BASE_MAX, BASE_MAX);
 	}
+	// P25's CQPSK, carried on the C4FM profile, and H-DQPSK send their four levels as phase steps of a linear I/Q
+	// signal. Where its vector passes near zero the discriminator can slip a whole turn (2 pi), which an integrate and
+	// dump over a symbol sees as 8 level units off (256 soft counts at AIR_SOFT_OUTER / 3 a level): wrap it back. A
+	// slipped symbol lands at least 5 level units out, so the wrap starts at SLIP_WRAP (4.5 units): a C4FM symbol at
+	// high noise just past four units keeps its sign and is clamped. C4FM and the other frequency pulses do not slip.
+	if ((m->p->shape == AIR_SHAPE_C4FM || m->p->shape == AIR_SHAPE_HDQPSK) && (v >= SLIP_WRAP || v <= -SLIP_WRAP))
+		v = ((v + 128) & 255) - 128;
 	if (v > 127)
 		v = 127;
 	if (v < -127)
