@@ -13,7 +13,7 @@ import { equal } from "../flasher/bytes.js";
 import { SerialStream, serialSupported, serialApi, RFOUNDRY_USB, CABLES, browserErrorKey, noDeviceChosen, knownRadioPort } from "../flasher/link.js";
 import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js";
 import { decode, encode, empty, remove, validate, newChannel, newContact, numberAll, assignNumbers, followListen, duplicateChannels, listenBand, isTalkGroupChannel, zoneTalkGroups } from "../codeplug/model.js";
-import { LIMITS, decodeGeneral, decodeKeys, KEY_FNS, KEY_FN_RETIRED, KEY_FN_PRESS_ONLY, KEY_FN_HOLD_ONLY } from "../codeplug/records.js";
+import { LIMITS, decodeGeneral, decodeKeys, keyRoleNames, KEY_FNS, KEY_FN_RETIRED, KEY_FN_PRESS_ONLY, KEY_FN_HOLD_ONLY } from "../codeplug/records.js";
 import { personalityTab, zoneChannelTab } from "./kpg.js";
 import { scanTab } from "./scan.js";
 import { pagingTab } from "./paging.js";
@@ -79,6 +79,8 @@ const messages = h("div", { class: "ed-messages", "aria-live": "polite" });
 // --- Model changes ---
 
 function load(model, name, { fromRadio = false } = {}) {
+	// a file or draft opened while a radio is connected takes that radio's key schema when it has none of its own
+	if (!model.radioId && S.conn?.radio?.id) model.radioId = S.conn.radio.id;
 	S.model = model;
 	S.areaSource = fromRadio ? S.conn : null;
 	S.fileName = name;
@@ -123,7 +125,7 @@ function draftSoon() {
 	clearTimeout(draftTimer);
 	draftTimer = setTimeout(() => {
 		try {
-			saveDraft({ bytes: saveBytes(encode(S.model)), name: S.fileName, dirty: S.dirty, at: new Date().toISOString() });
+			saveDraft({ bytes: saveBytes(encode(S.model)), name: S.fileName, radioId: S.model.radioId || null, dirty: S.dirty, at: new Date().toISOString() });
 		} catch {
 			// an invalid model can't be encoded yet; the next change saves it
 		}
@@ -612,12 +614,6 @@ function openRecord(tab, r) {
 
 // --- Radio tab: the radio-wide settings ---
 
-// W2WFP: each radio's assignable keys in role order (the board's side keys, then its home keys: boards/<id>/board.c);
-// homeFirst is the first home key's role
-const KEY_ROLE_NAMES = {
-	dm32: Object.assign(["SK1 (just below PTT)", "SK2 (lower side key)", "P1", "P2"], { homeFirst: 2 }),
-};
-
 function radioTab() {
 	const g = S.model.general;
 	const field = (key, label, max, help, parse, show) => {
@@ -714,8 +710,9 @@ function radioTab() {
 	// W2WFP: the buttons (docs/spec/w2wfp.md 3). The key slots of the codeplug (records.js decodeKeys), one row per
 	// assignable key with its press and its hold; then Up / Down on Home and the auto lock (settings area keys)
 	const keysPart = () => {
-		const names = KEY_ROLE_NAMES[S.conn?.radio?.id] || KEY_ROLE_NAMES.dm32;
-		const roles = g.keys || decodeKeys(new Uint8Array(0x10000));
+		const radio = S.conn?.radio?.id || S.model.radioId || null;
+		const names = keyRoleNames(radio);
+		const roles = g.keys || decodeKeys(new Uint8Array(0x10000), radio);
 		const put = (k, which, v) => change(t("editor.undo.edit"), () => {
 			const next = roles.map((r) => ({ ...r }));
 			next[k][which] = v;
@@ -1231,11 +1228,11 @@ async function openPicked(name, bytes) {
 	try {
 		const f = await openFile(name, bytes);
 		if (f.kind === "image") {
-			load(decode(f.image), name.replace(/\.[^.]+$/, ""));
+			load(decode(f.image, S.conn?.radio?.id || null), name.replace(/\.[^.]+$/, ""));
 			say(t("editor.opened", { name }), "ok");
 		} else if (f.kind === "converted") {
 			// another firmware's codeplug (a stock radio's backup, say): converted, never shown as raw bytes
-			load(decode(f.image), name.replace(/\.[^.]+$/, ""));
+			load(decode(f.image, S.conn?.radio?.id || null), name.replace(/\.[^.]+$/, ""));
 			const c = f.counts;
 			diag.note("codeplug converted", { from: f.from, ...c, notes: f.notes });
 			say(t("editor.converted", { name, format: t(`editor.format.${f.from}`), channels: c.channels, zones: c.zones, contacts: c.contacts, rxLists: c.rxLists }),
@@ -1686,7 +1683,7 @@ async function readRadio() {
 				// the model without the database (its header erased): a write leaves the radio's as it is
 				img.bytes.fill(0xFF, IDDB_HEADER[0], IDDB_HEADER[1]);
 			}
-			load(decode(img), `${c.radio.id}-codeplug`, { fromRadio: true });
+			load(decode(img, c.radio?.id || null), `${c.radio.id}-codeplug`, { fromRadio: true });
 			S.iddbSkipped = db && !readDb ? { count: db.count, bytes: dbBytes, seconds } : null;
 			if (S.iddbSkipped) refresh();
 			say(t("editor.read_done", { radio: c.radio.name, channels: S.model.channels.length, contacts: S.model.contacts.length }), "ok");
@@ -1765,6 +1762,7 @@ async function planWrite() {
 		stage = "prepare radio";
 		if (!await ensureStorage(c)) return;
 		stage = "encode codeplug";
+		if (!S.model.radioId && c.radio?.id) S.model.radioId = c.radio.id;
 		const file = encode(S.model);
 		stage = "check radio";
 		await onLine(c);
@@ -1814,7 +1812,7 @@ async function planWrite() {
 		const body = [summary];
 		// offered only when the radio's identity differs from the file's: otherwise there's nothing to keep
 		if (differs) {
-			const g = decodeGeneral(c.image.bytes), none = t("editor.keep_identity_none");
+			const g = decodeGeneral(c.image.bytes, c.radio?.id || null), none = t("editor.keep_identity_none");
 			const box = h("input", { type: "checkbox", checked: keep, onchange: () => {
 				keep = box.checked;
 				keepPref(keep);
@@ -2072,7 +2070,7 @@ async function start() {
 	}
 	const draft = await loadDraft();
 	if (draft?.bytes) {
-		load(decode(imageFrom(draft.bytes)), draft.name || "codeplug");
+		load(decode(imageFrom(draft.bytes), draft.radioId || S.conn?.radio?.id || null), draft.name || "codeplug");
 		S.dirty = !!draft.dirty;
 		refresh();
 		say(t("editor.draft_restored", { time: fmtDate(new Date(draft.at), { dateStyle: "medium", timeStyle: "short" }) }), "info");

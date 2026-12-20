@@ -30,5 +30,6 @@ static const keymap_entry_t keymap[] = {
 static const uint8_t side_keys[] = { KEY_SK1, KEY_SK2 };
 static const char *const side_key_names[] = { "SK1", "SK2" };
 // The arrows left and right of the 4-way key are printed P1 and P2: programmable on Home, arrows in the menus
+#define BOARD_HOME_KEYS 1
 static const uint8_t home_keys[] = { KEY_LEFT, KEY_RIGHT };
 static const char *const home_key_names[] = { "P1", "P2" };

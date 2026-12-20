@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+// DM-36 key map and key assignment roles (docs/spec/hardware-dm36.md 5.2, core/input/keyassign.h). The keypad has
+// no Left/Right keys and the radio has no P1/P2: only the two side keys SK1 and SK2 are reassignable.
+static const keymap_entry_t keymap[] = {
+	{ KEY_GREEN, ACT_SELECT, ACT_SELECT, false, false, 0 },
+	{ KEY_RED, ACT_BACK, ACT_BACK, false, false, 0 },
+	{ KEY_UP, ACT_NAV_UP, ACT_NAV_UP, false, true, 0 },
+	{ KEY_DOWN, ACT_NAV_DOWN, ACT_NAV_DOWN, false, true, 0 },
+	{ KEY_STAR, ACT_QUICK, ACT_QUICK, false, false, '*' },
+	{ KEY_HASH, ACT_CONTEXT, ACT_CONTEXT, false, false, '#' },
+	{ KEY_0, ACT_DIGIT_0, ACT_DIGIT_0, false, false, 0 },
+	{ KEY_1, ACT_DIGIT_1, ACT_DIGIT_1, false, false, 0 },
+	{ KEY_2, ACT_DIGIT_2, ACT_DIGIT_2, false, false, 0 },
+	{ KEY_3, ACT_DIGIT_3, ACT_DIGIT_3, false, false, 0 },
+	{ KEY_4, ACT_DIGIT_4, ACT_DIGIT_4, false, false, 0 },
+	{ KEY_5, ACT_DIGIT_5, ACT_DIGIT_5, false, false, 0 },
+	{ KEY_6, ACT_DIGIT_6, ACT_DIGIT_6, false, false, 0 },
+	{ KEY_7, ACT_DIGIT_7, ACT_DIGIT_7, false, false, 0 },
+	{ KEY_8, ACT_DIGIT_8, ACT_DIGIT_8, false, false, 0 },
+	{ KEY_9, ACT_DIGIT_9, ACT_DIGIT_9, false, false, 0 },
+	{ KEY_SK1, ACT_MONITOR, ACT_MONITOR, true, false, 0 },
+	// SK2 is A/B with dual watch; without it (RadioWorks, w2wfp.md 52) scan on a press, as on its long press
+	{ KEY_SK2, CONFIG_DUAL_WATCH ? ACT_AB : ACT_USER_2, ACT_USER_2, false, false, 0 },
+	{ KEY_PTT, ACT_PTT, ACT_PTT, true, false, 0 },
+};
+
+// Reassignable in Settings > Keys and the codeplug (core/input/keyassign.h): the side keys top to bottom
+static const uint8_t side_keys[] = { KEY_SK1, KEY_SK2 };
+static const char *const side_key_names[] = { "SK1", "SK2" };

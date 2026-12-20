@@ -63,7 +63,9 @@ builds).
 there. The editor's Radio tab now reads and writes them too (Buttons): a row per key, its press and its hold, from the
 `keyfn_t` list. A function a slot can't take (Monitor and Tone burst have no hold, nor a home key's press; Emergency is
 hold only) isn't offered. An untouched image keeps its slots byte for byte; a change writes the layout 2 marker and all
-nine roles. The DM-32UV's roles: SK1, SK2, then the home keys P1 and P2 (`boards/dm32/board.c`).
+nine roles. The DM-32UV's roles: SK1, SK2, then the home keys P1 and P2 (`boards/dm32/board.c`). The DM-36 has only
+SK1 and SK2 (`boards/dm36/board_keys.h`); the editor shows those two rows, and its codeplug read and write keep only
+those two roles (slots 3-9 are written as Default).
 
 **Up/Down on Home** (key 0x8002: 0 channel, 1 zone, 2 talk target) and **Auto lock** (0x8003: seconds, 0 never) live in
 the radio's own settings. When a codeplug lands (the key slots' reload, `ui_svc_storage.c` `w2_ui_keys`) a present key

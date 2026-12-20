@@ -23,7 +23,7 @@ static bool rx_ext_on;
 // Five of the calibration's nine power steps (BOARD_POWER_CAL_STEPS in pins.h). Labels are nominal: absolute output
 // power at each setting needs a wattmeter (hardware-dm36.md 8)
 static const char *const power_names[] = { "L-", "L", "M", "M+", "H" };
-#include "../dm32/board_keys.h"
+#include "board_keys.h"
 const hal_flash_map_t board_flash_map = {
 	.settings_addr = 0x711000u,
 	.settings_size = 0x008000u,	// 8 sectors

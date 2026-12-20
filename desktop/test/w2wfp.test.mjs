@@ -5,9 +5,53 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { CodeplugImage } from "../cps/static/js/codeplug/image.js";
-import { decodeKeys, encodeKeys, KEY_FNS, QUICK_KEYS, KEY_ROLES } from "../cps/static/js/codeplug/records.js";
+import { decodeKeys, encodeKeys, keyRoleNames, KEY_FNS, QUICK_KEYS, KEY_ROLES } from "../cps/static/js/codeplug/records.js";
 import { KEYS } from "../cps/static/js/codeplug/kv.js";
 import { empty, newChannel, duplicateChannels, remove, decode, encode, validate, part95Band } from "../cps/static/js/codeplug/model.js";
+
+test("keys: DM-36 offers SK1 and SK2 only, while DM-32 offers SK1, SK2, P1 and P2", () => {
+	assert.deepEqual([...keyRoleNames("dm36")], ["SK1 (just below PTT)", "SK2 (lower side key)"]);
+	assert.deepEqual([...keyRoleNames("dm32")], ["SK1 (just below PTT)", "SK2 (lower side key)", "P1", "P2"]);
+});
+
+test("keys: DM-36 has two roles only; reading a codeplug drops phantom P keys and a write clears their slots", () => {
+	const img = CodeplugImage.blank();
+	const put = (i, v) => {
+		img.bytes[QUICK_KEYS + 2 * i] = v & 0xFF;
+		img.bytes[QUICK_KEYS + 2 * i + 1] = (v >> 8) & 0xFF;
+	};
+	put(0, 0x4B02);
+	put(1, 11);			// SK1: Key lock
+	put(2, 7);			// SK2: Scan
+	put(3, 5 | (6 << 8));		// a phantom P1 from another radio
+	const dm36 = decodeKeys(img.bytes, "dm36");
+	assert.deepEqual(dm36, [{ press: 11, hold: 0 }, { press: 7, hold: 0 }]);
+	assert.equal(decodeKeys(img.bytes, "dm32").length, KEY_ROLES);
+	dm36[0] = { press: 2, hold: 0 };
+	encodeKeys(dm36, img.bytes, "dm36");
+	assert.equal(img.bytes[QUICK_KEYS] | (img.bytes[QUICK_KEYS + 1] << 8), 0x4B02);
+	assert.equal(img.bytes[QUICK_KEYS + 2], 2);
+	for (let k = 2; k < KEY_ROLES; k++) {
+		assert.equal(img.bytes[QUICK_KEYS + 2 * (1 + k)] | (img.bytes[QUICK_KEYS + 2 * (1 + k) + 1] << 8), 0, `slot ${k}`);
+	}
+});
+
+test("keys: decode() and encode() follow the selected radio's role set", async () => {
+	const img = CodeplugImage.blank();
+	img.bytes[QUICK_KEYS] = 0x02;
+	img.bytes[QUICK_KEYS + 1] = 0x4B;
+	const m36 = decode(img, "dm36");
+	assert.equal(m36.general.keys.length, 2);
+	assert.equal(decode(img, "dm32").general.keys.length, KEY_ROLES);
+	m36.general.keys[0] = { press: 5, hold: 0 };
+	const out = encode(m36);
+	const b = out.bytes;
+	assert.equal(b[QUICK_KEYS] | (b[QUICK_KEYS + 1] << 8), 0x4B02);
+	for (let k = 2; k < KEY_ROLES; k++) {
+		assert.equal(b[QUICK_KEYS + 2 * (1 + k)] | (b[QUICK_KEYS + 2 * (1 + k) + 1] << 8), 0, `slot ${k}`);
+	}
+	assert.deepEqual(decode(out, "dm36").general.keys, m36.general.keys);
+});
 
 test("keys: the editor's functions are keyassign.h's keyfn_t, in order", () => {
 	const h = readFileSync(new URL("../../core/input/keyassign.h", import.meta.url), "utf8");

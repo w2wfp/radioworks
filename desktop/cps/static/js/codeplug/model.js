@@ -39,10 +39,11 @@ export const isTalkGroupChannel = (c) => {
 };
 export const zoneTalkGroups = (z) => (z?.channels ?? []).filter(isTalkGroupChannel).length;
 
-export function decode(image) {
+export function decode(image, radio = null) {
 	const b = image.bytes;
 	const m = {
-		general: decodeGeneral(b),
+		general: decodeGeneral(b, radio),
+		radioId: radio,
 		channels: [], vfo: [], zones: [], contacts: [], rxLists: [], dtmfContacts: [], aprs: [], systems: [], scanLists: [],
 		iddb: readHeader(b),
 		base: image,
@@ -109,8 +110,8 @@ export function decode(image) {
 	return m;
 }
 
-export function empty() {
-	return decode(CodeplugImage.blank());
+export function empty(radio = null) {
+	return decode(CodeplugImage.blank(), radio);
 }
 
 // The names of the channels an image stores, by number
@@ -293,7 +294,7 @@ export function encode(m) {
 		else if (!a && have) r[0] = 0xFF;
 	}
 
-	encodeGeneral(m.general, b);
+	encodeGeneral(m.general, b, m.radioId || null);
 	// the modes' records after the records they name (channel-modes.md 2.4: the record first, then its tag)
 	encodeModes(m, b, () => channelNames(m.base.bytes));
 	fixLucz(b, m);

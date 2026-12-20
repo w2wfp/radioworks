@@ -38,6 +38,21 @@ export const BOOT_TEXT = EE + 0x7540;
 // role k's press, 2 + 2k its long press, three roles. Without a marker the slots are another firmware's: all Default
 export const QUICK_KEYS = EE + 0x7524;
 export const KEY_ROLES = 9;
+// W2WFP: each radio's assignable keys in role order (boards/<id>/board.c): side keys first, then the home keys (the
+// arrows printed P1/P2). homeFirst is the first home key's role. The DM-36 has SK1 and SK2 only: no P1/P2.
+export const KEY_ROLE_NAMES = {
+	dm32: Object.assign(["SK1 (just below PTT)", "SK2 (lower side key)", "P1", "P2"], { homeFirst: 2 }),
+	dm36: Object.assign(["SK1 (just below PTT)", "SK2 (lower side key)"], { homeFirst: 2 }),
+};
+// Per-radio key role names, defaulting to the DM-32UV's full set when the radio is unknown or no radio is selected
+export function keyRoleNames(radio = null) {
+	return KEY_ROLE_NAMES[radio] || KEY_ROLE_NAMES.dm32;
+}
+// How many quick-key roles this radio has in the codeplug: the DM-36 has two (SK1, SK2) with no P1/P2. Other radios
+// use the shared nine slots (the DM-32UV offers four of them in the editor)
+export function keyRoleCount(radio = null) {
+	return radio === "dm36" ? 2 : KEY_ROLES;
+}
 const KEYS_MARKER = 0x4B02, KEYS_MARKER_V1 = 0x4B01;
 // keyfn_t (keyassign.h), in its order: append only
 export const KEY_FNS = ["default", "none", "monitor", "talkTarget", "power", "zoneUp", "zoneDown", "scan", "emergency",
@@ -49,28 +64,35 @@ export const KEY_FN_RETIRED = [9, 10, 15, 16];
 export const KEY_FN_PRESS_ONLY = [2, 18];	// Monitor, Tone burst: no long press (and never on a home key)
 export const KEY_FN_HOLD_ONLY = [8];		// Emergency: hold only
 
-export function decodeKeys(b) {
+export function decodeKeys(b, radio = null) {
+	const count = keyRoleCount(radio);
 	const u = (i) => b[QUICK_KEYS + 2 * i] | (b[QUICK_KEYS + 2 * i + 1] << 8);
 	const fn = (v) => (v < KEY_FNS.length && !KEY_FN_RETIRED.includes(v) ? v : 0);
-	const roles = Array.from({ length: KEY_ROLES }, () => ({ press: 0, hold: 0 }));
+	const roles = Array.from({ length: count }, () => ({ press: 0, hold: 0 }));
 	if (u(0) === KEYS_MARKER) {
-		for (let k = 0; k < KEY_ROLES; k++) roles[k] = { press: fn(u(1 + k) & 0xFF), hold: fn(u(1 + k) >> 8) };
+		for (let k = 0; k < count; k++) roles[k] = { press: fn(u(1 + k) & 0xFF), hold: fn(u(1 + k) >> 8) };
 	} else if (u(0) === KEYS_MARKER_V1) {
-		for (let k = 0; k < 3; k++) roles[k] = { press: fn(u(1 + 2 * k) & 0xFF), hold: fn(u(2 + 2 * k) & 0xFF) };
+		for (let k = 0; k < Math.min(3, count); k++) roles[k] = { press: fn(u(1 + 2 * k) & 0xFF), hold: fn(u(2 + 2 * k) & 0xFF) };
 	}
 	return roles;
 }
 
-// Written only when a role differs from what the image holds: an untouched image keeps its slots byte for byte
-export function encodeKeys(roles, b) {
-	const was = decodeKeys(b);
-	if (roles.every((r, k) => r.press === was[k].press && r.hold === was[k].hold)) return;
+// Written only when a role differs from what the image holds: an untouched image keeps its slots byte for byte. Roles
+// the radio does not have are written as Default (0), so phantom P1/P2 values from another radio do not survive an edit
+export function encodeKeys(roles, b, radio = null) {
+	const count = keyRoleCount(radio);
+	const was = decodeKeys(b, radio);
+	const at = (k) => (k < count && roles[k]) || { press: 0, hold: 0 };
+	if (was.every((r, k) => at(k).press === r.press && at(k).hold === r.hold)) return;
 	const put = (i, v) => {
 		b[QUICK_KEYS + 2 * i] = v & 0xFF;
 		b[QUICK_KEYS + 2 * i + 1] = (v >> 8) & 0xFF;
 	};
 	put(0, KEYS_MARKER);
-	for (let k = 0; k < KEY_ROLES; k++) put(1 + k, (roles[k].press & 0xFF) | ((roles[k].hold & 0xFF) << 8));
+	for (let k = 0; k < KEY_ROLES; k++) {
+		const r = at(k);
+		put(1 + k, (r.press & 0xFF) | ((r.hold & 0xFF) << 8));
+	}
 }
 export const VFO = [EE + 0x7590, EE + 0x75C8];
 export const ZONE_BITMAP = EE + 0x8010;
@@ -378,7 +400,7 @@ export function encodeAprs(a, r) {
 
 // The settings area's keys (kv.js KEYS; arsServer, ipGateway: DMR IDs, 0 = off; the Settings > Sound tones: true on,
 // false off) are fields too: null when the key is absent (the radio keeps its own setting)
-export function decodeGeneral(b) {
+export function decodeGeneral(b, radio = null) {
 	const g = b.subarray(GENERAL, GENERAL + GENERAL_SIZE);
 	const kv = decodeArea(b).entries;
 	return {
@@ -388,14 +410,14 @@ export function decodeGeneral(b) {
 		privateHang: g[0x19] === 0xFF ? 0 : g[0x19],
 		bootLine1: getName(b, BOOT_TEXT, 16),
 		bootLine2: getName(b, BOOT_TEXT + 16, 16),
-		keys: decodeKeys(b),	// W2WFP: the key assignment, editable on the Radio tab
+		keys: decodeKeys(b, radio),	// W2WFP: the key assignment, editable on the Radio tab
 		...Object.fromEntries(KEYS.map((row) => [row.name, row.retired ? null : getKey(kv, row)])),
 		...Object.fromEntries(RECORD_KEYS.map((row) => [row.name, getRecord(kv, row)])),
 	};
 }
 
-export function encodeGeneral(s, b) {
-	const was = decodeGeneral(b);
+export function encodeGeneral(s, b, radio = null) {
+	const was = decodeGeneral(b, radio);
 	const g = b.subarray(GENERAL, GENERAL + GENERAL_SIZE);
 	if (was.radioName !== s.radioName) putName(g, 0, 8, s.radioName);
 	if (was.dmrId !== s.dmrId) {
@@ -406,7 +428,7 @@ export function encodeGeneral(s, b) {
 	if (was.privateHang !== s.privateHang) g[0x19] = s.privateHang & 0xFF;
 	if (was.bootLine1 !== s.bootLine1) putName(b, BOOT_TEXT, 16, s.bootLine1);
 	if (was.bootLine2 !== s.bootLine2) putName(b, BOOT_TEXT + 16, 16, s.bootLine2);
-	if (s.keys) encodeKeys(s.keys, b);
+	if (s.keys) encodeKeys(s.keys, b, radio);
 	// the settings area only when one of its keys changed; an area of a newer version is never written (model.js
 	// validate() warns), nor is a value out of range (validate()'s error)
 	const vals = {};
