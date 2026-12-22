@@ -451,6 +451,11 @@ export function removeModes(m, table, gone) {
 
 // --- Validation ---
 
+// W2WFP (w2wfp.md 53, 62): the FRS/GMRS frequencies of 47 CFR Part 95. Public firmware takes only FM there, receive
+// and transmit, so the editor refuses any digital channel or system frequency there (model.js, this file)
+export const PART95_HZ = [[462550000, 462725000], [467550000, 467725000]];
+export const part95Band = (hz) => PART95_HZ.some(([lo, hi]) => hz >= lo && hz <= hi);
+
 // The common amateur 2 m, 1.25 m and 70 cm allocations, in Hz, edges included. A channel that transmits encrypted or
 // scrambled there gets a warning (docs/user/04-programming.md, Encryption on amateur frequencies): most countries
 // don't allow messages encoded to obscure their meaning on amateur frequencies. Nothing is blocked
@@ -481,6 +486,9 @@ export function validateModes(m, err, warn, { features = null, baseNames } = {})
 			err(S, s, "ownId", "range", { min: mod.ownIdMax == null ? 0 : 1, max: ownIdMax });
 		const problem = { err: (f, code, p = {}) => err(S, s, f, code, p), warn: (f, code, p = {}) => warn(S, s, f, code, p) };
 		mod.validate(s, s.fields, s.entries, problem);
+		// Part 95: a digital system with any frequency on FRS/GMRS is refused (w2wfp.md 62)
+		if ((mod.part95Freqs?.(s) ?? []).some((hz) => hz > 0 && part95Band(hz)))
+			err(S, s, s.entries?.length ? "entries" : "fields", "part95_fm_only");
 		if (mod.classes.some((c) => c.control) && !s.entries.some((e) => e.cls === 0 && e.control)) warn(S, s, "entries", "mode_no_control");
 		if (s.needsKey && !s.secret) warn(S, s, "secret", "mode_no_secret");
 		if (s.secret && !s.secret.raw && mod.secret && !mod.secret.valid(s.secret)) err(S, s, "secret", "mode_secret_bad");

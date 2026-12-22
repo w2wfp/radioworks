@@ -122,6 +122,17 @@ export const t3System = {
 	// Capacity Max is receive only: standard Tier III registration on it is not proven on air
 	noTx: (f) => f.capacityMax === true,
 	noTxNote: capmaxNote,
+	// Frequencies that make the system digital on Part 95 (w2wfp.md 62): the channel entries and the fixed plan's base
+	part95Freqs: (s) => {
+		const out = [], f = s.fields ?? {};
+		for (const e of s.entries ?? []) if (e.cls === 0) out.push(e.rxHz, e.txHz);
+		if (f.planBaseHz > 0) {
+			const split = f.planSplitHz || 0;
+			out.push(f.planBaseHz, f.planBaseHz + split);
+			if (f.planBaseHz > split) out.push(f.planBaseHz - split);
+		}
+		return out;
+	},
 	// The system form's sections, in order (the editor adds its own fields to identity, radio, fallback and sharing)
 	sections: [
 		{ id: "identity", intro: "editor.t3.intro.identity" },

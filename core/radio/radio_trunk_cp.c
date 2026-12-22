@@ -10,6 +10,9 @@
 #include "codeplug/codeplug_tag.h"
 #include "dmr/trunk/cp_plug.h"
 #include "dmr/trunk/cn_plug.h"
+#if CONFIG_PART95_FM_ONLY
+#include "radio/radio_part95.h"
+#endif
 
 #if CONFIG_DMR_TRUNK
 _Static_assert(RADIO_T3_SYSTEMS == CODEPLUG_SYSTEMS_RUN, "an imported system lands where the radio runs it");
@@ -158,11 +161,27 @@ bool radio_t3_load(uint8_t n, radio_t3_setup_t *s)
 			continue;
 		}
 		t3_chan_t ch = { .lcn = rd16(&r[0]), .rx_hz = rd32(&r[2]), .tx_hz = rd32(&r[6]), .cc = r[10] };
+#if CONFIG_PART95_FM_ONLY
+		// Part 95: DMR is digital: a system with any channel on FRS/GMRS is refused whole (w2wfp.md 62)
+		if (radio_part95_hz(ch.rx_hz) || radio_part95_hz(ch.tx_hz)) {
+			radio_t3_reset(s);
+			return false;
+		}
+#endif
 		s->chans[s->nchans++] = ch;
 		if ((e.flags & CODEPLUG_ENTRY_CONTROL) != 0 && c->nctrl < T3_CTRL_MAX) {
 			c->ctrl[c->nctrl++] = ch;
 		}
 	}
+#if CONFIG_PART95_FM_ONLY
+	// Part 95: the fixed plan's first channel (base, and base with its split) on FRS/GMRS refuses the system too
+	t3_chan_t f;
+	if (c->plan.fixed.base_hz != 0 && t3_fixed_lookup(&c->plan.fixed, c->plan.fixed.first, &f) &&
+	    (radio_part95_hz(f.rx_hz) || radio_part95_hz(f.tx_hz))) {
+		radio_t3_reset(s);
+		return false;
+	}
+#endif
 	radio_t3_fix(s);
 	return c->nctrl > 0 && (keyed || (h.flags & CODEPLUG_SYS_NEEDS_KEY) == 0);
 }
@@ -170,9 +189,9 @@ bool radio_t3_load(uint8_t n, radio_t3_setup_t *s)
 // The checks of radio_t3_load without its buffer: the record, the key if one is needed, a control channel
 static bool usable(uint8_t n)
 {
-	uint8_t v[CODEPLUG_SYS_HDR], k[KEY_LEN];
+	uint8_t v[CODEPLUG_SYS_HDR + BLOCK_LEN], k[KEY_LEN];
 	codeplug_system_t h;
-	if (sys_read(n, &h, v, 0) < (int)BLOCK_MIN) {
+	if (sys_read(n, &h, v, BLOCK_LEN) < (int)BLOCK_MIN) {
 		return false;
 	}
 	if ((h.flags & CODEPLUG_SYS_NEEDS_KEY) != 0 && codeplug_system_secret(n, k, sizeof k) < (int)KEY_LEN) {
@@ -181,17 +200,34 @@ static bool usable(uint8_t n)
 	// Among the channels radio_t3_load takes: a control channel past them is never hunted on
 	codeplug_sys_entry_t e;
 	int at = -1;
-	uint8_t chans = 0;
-	while (chans < RADIO_T3_CHANS && codeplug_sys_entry_next(&at, n, CODEPLUG_ENTRY_CHANNEL, &e, k, 0) >= 0) {
+	bool ctrl = false;
+	uint8_t chans = 0, r[CHAN_BODY];
+	while (chans < RADIO_T3_CHANS && codeplug_sys_entry_next(&at, n, CODEPLUG_ENTRY_CHANNEL, &e, r, sizeof r) >= 0) {
 		if (e.len < CHAN_BODY) {
 			continue;
 		}
-		if ((e.flags & CODEPLUG_ENTRY_CONTROL) != 0) {
-			return true;
-		}
 		chans++;
+#if CONFIG_PART95_FM_ONLY
+		// Part 95: DMR is digital: a system with any channel on FRS/GMRS is not usable (w2wfp.md 62)
+		if (radio_part95_hz(rd32(&r[2])) || radio_part95_hz(rd32(&r[6]))) {
+			return false;
+		}
+#endif
+		if ((e.flags & CODEPLUG_ENTRY_CONTROL) != 0) {
+			ctrl = true;
+		}
 	}
-	return false;
+#if CONFIG_PART95_FM_ONLY
+	// Part 95: the fixed plan's first channel on FRS/GMRS refuses the system too (w2wfp.md 62)
+	t3_fixed_plan_t plan = { .base_hz = rd32(&v[8]), .first = rd16(&v[12]), .sep = v[14],
+				 .tx_low = (v[15] & PLAN_TX_LOW) != 0, .split_hz = rd32(&v[16]) };
+	t3_chan_t f;
+	if (plan.base_hz != 0 && t3_fixed_lookup(&plan, plan.first, &f) &&
+	    (radio_part95_hz(f.rx_hz) || radio_part95_hz(f.tx_hz))) {
+		return false;
+	}
+#endif
+	return ctrl;
 }
 
 bool radio_t3_usable(uint8_t n)
@@ -285,6 +321,12 @@ uint16_t radio_t3_fallback(uint16_t number, const radio_t3_setup_t *s, channel_t
 	    out->kind != CODEPLUG_KIND_NONE) {
 		return 0;	// none, gone, renamed (renumbered), or a channel of a kind (itself trunked)
 	}
+#if CONFIG_PART95_FM_ONLY
+	// Part 95: a digital fallback channel on FRS/GMRS is refused too (w2wfp.md 62)
+	if (out->mode != RADIO_MODE_FM && radio_part95_hz(out->rx_hz)) {
+		return 0;
+	}
+#endif
 	return n;
 }
 

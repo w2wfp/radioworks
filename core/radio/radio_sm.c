@@ -100,7 +100,7 @@ static void cw_cancel(radio_sm_t *sm);
 #include "radio/radio_bcast.h"	// broadcast FM receive (docs/spec/airband-and-broadcast.md 4)
 #endif
 #include "radio/radio_bands.h"	// the listen bands, never DMR
-#include "radio/radio_part95.h"	// W2WFP P line: FRS/GMRS in FM only (w2wfp.md 53)
+#include "radio/radio_part95.h"	// W2WFP P line: FRS/GMRS in FM only, receive and transmit (w2wfp.md 53, 62)
 #if CONFIG_APRS_AFSK
 #include "aprs/afsk.h"			// AFSK_BAUD, the tones
 #endif
@@ -1061,6 +1061,12 @@ static bool channel_read(uint16_t number, channel_t *ch)
 #if CONFIG_NXDN
 	radio_nxdn_take(ch);
 #endif
+#if CONFIG_PART95_FM_ONLY
+	// Part 95: only FM receives on FRS/GMRS: a digital channel is refused here, before it can tune or decode (w2wfp.md 62)
+	if ((ch->mode != RADIO_MODE_FM || ch->kind != CODEPLUG_KIND_NONE) && radio_part95_hz(ch->rx_hz)) {
+		return false;
+	}
+#endif
 	return true;
 }
 
@@ -1420,6 +1426,14 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 			sm->base_mode = RADIO_MODE_FM;
 		set_temporary(sm);
 	}
+#if CONFIG_PART95_FM_ONLY
+	// Part 95: the VFO is FM on FRS/GMRS too; a channel there is refused in channel_read (w2wfp.md 62)
+	if (sm->view.vfo && sm->view.ch.mode != RADIO_MODE_FM && radio_part95_hz(sm->view.ch.rx_hz)) {
+		sm->view.ch.mode = RADIO_MODE_FM;
+		sm->vfo_ch.mode = RADIO_MODE_FM;
+		set_temporary(sm);
+	}
+#endif
 #if CONFIG_AM_RX
 	sm->view.am = radio_am_channel(&sm->view.ch);	// an FM channel in the air band: AM, no sub-audio
 	sm->view.am_fault = false;
@@ -2118,6 +2132,12 @@ static bool key_tx(const radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t pow
 		tx_limit_refused(hz);
 		return false;
 	}
+#if CONFIG_PART95_FM_ONLY
+	// Part 95: no digital keying on FRS/GMRS from any source (PTT, data, trunking bursts, beacons, hotspot) (w2wfp.md 62)
+	if ((sm->view.ch.mode != RADIO_MODE_FM || sm->view.ch.kind != CODEPLUG_KIND_NONE) && radio_part95_hz(hz)) {
+		return false;
+	}
+#endif
 	// W2WFP (w2wfp.md 36.4): this mode's own microphone gain, in force before the transmitter opens (the board's gain
 	// or the voice path's scaling; radio/mic_gain.h)
 	radio_mic_gain_use(sm->view.ch.mode);
@@ -2127,7 +2147,8 @@ static bool key_tx(const radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t pow
 static uint8_t tx_check(const radio_sm_t *sm)
 {
 	const channel_t *ch = &sm->view.ch;
-	// A trunked channel's frequencies are the system's: checked when it keys (p25t_tick, p25t_burst)
+	// A trunked channel's frequencies are the system's: checked when it keys (p25t_tick, p25t_burst); Part 95 checks
+	// the channel's own TX frequency here even for one
 	bool trunk = ch->kind == CODEPLUG_KIND_P25_TRUNK;
 	if (sm->set.tx_inhibit || (!trunk && !tx_limit_allows(ch->tx_hz))) {
 		return TXDENY_INHIBIT;		// the test TX limit denies PTT as the inhibit does
@@ -2143,8 +2164,8 @@ static uint8_t tx_check(const radio_sm_t *sm)
 	}
 #endif
 #if CONFIG_PART95_FM_ONLY
-	if (!trunk && ch->mode != RADIO_MODE_FM && radio_part95_hz(ch->tx_hz)) {
-		return TXDENY_PART95;	// FRS/GMRS: FM only, whatever the codeplug says (w2wfp.md 53)
+	if ((ch->mode != RADIO_MODE_FM || ch->kind != CODEPLUG_KIND_NONE) && radio_part95_hz(ch->tx_hz)) {
+		return TXDENY_PART95;	// FRS/GMRS: FM only, whatever the codeplug says, trunked included (w2wfp.md 53, 62)
 	}
 #endif
 	if (parked(ch)) {
@@ -4202,6 +4223,12 @@ static void t3_rx_sleep(radio_sm_t *sm, bool off, uint32_t now_ms)
 
 static void t3_retune(radio_sm_t *sm, const t3_chan_t *c, uint8_t slot, uint32_t now_ms)
 {
+#if CONFIG_PART95_FM_ONLY
+	// Part 95: DMR is digital: never tune a T3 control or traffic channel on FRS/GMRS, learned or staged ones too (w2wfp.md 62)
+	if (radio_part95_hz(c->rx_hz) || radio_part95_hz(c->tx_hz)) {
+		return;
+	}
+#endif
 	sm->t3_tune_held = false;
 	sm->t3_tx_end_ms = 0;	// the turnaround counts on the channel transmitted on only
 	t3_rx_sleep(sm, false, now_ms);
@@ -5296,6 +5323,12 @@ static void cp_retune(radio_sm_t *sm, const cp_act_t *a, uint32_t now_ms)
 		return;
 	}
 	const cp_rep_t *r = &cpp.rep[a->rep - 1];
+#if CONFIG_PART95_FM_ONLY
+	// Part 95: DMR is digital: never tune a Capacity Plus repeater on FRS/GMRS (w2wfp.md 62)
+	if (radio_part95_hz(r->rx_hz) || radio_part95_hz(r->tx_hz)) {
+		return;
+	}
+#endif
 	channel_t *ch = &sm->view.ch;
 	bool rf = ch->rx_hz != r->rx_hz || sm->board_mode != RADIO_MODE_DMR || !sm->dmr_running;
 	ch->rx_hz = r->rx_hz;
@@ -5418,6 +5451,12 @@ static void cn_retune(radio_sm_t *sm, const cn_act_t *a, uint32_t now_ms)
 {
 	if (!a->hz)
 		return;
+#if CONFIG_PART95_FM_ONLY
+	// Part 95: DMR is digital: never tune a Connect Plus LCN on FRS/GMRS (w2wfp.md 62)
+	if (radio_part95_hz(a->hz)) {
+		return;
+	}
+#endif
 	channel_t *ch = &sm->view.ch;
 	bool rf = ch->rx_hz != a->hz || sm->board_mode != RADIO_MODE_DMR || !sm->dmr_running;
 	ch->rx_hz = a->hz;
@@ -5597,7 +5636,7 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	if (sm->t3_fb == 2 && t3m.state == T3_CAMPED && t3m.confirmed) {
 		// Found from the fallback channel: the trunked channel again (the engine tunes the radio)
 		channel_t ch;
-		if (codeplug_channel(sm->view.channel_number, &ch)) {
+		if (channel_read(sm->view.channel_number, &ch)) {
 			load_channel(sm, &ch);
 		}
 		sm->t3_fb = 0;
@@ -8556,7 +8595,12 @@ static void p25t_ptt(radio_sm_t *sm)
 // A frequency the follower gives us to transmit on: the board's transmit bands, and no listen-only band
 static bool p25t_tx_ok(uint32_t hz)
 {
-	return hz != 0 && board_in_band(hz, true) && !radio_listen_band(hz);
+	// Part 95: P25 is digital: no grant or inbound burst on FRS/GMRS (w2wfp.md 62)
+	return hz != 0 && board_in_band(hz, true) && !radio_listen_band(hz)
+#if CONFIG_PART95_FM_ONLY
+	       && !radio_part95_hz(hz)
+#endif
+	       ;
 }
 
 // One inbound block: the transmit checks a channel's PTT has (the inhibit, the battery, a hardware option, the band),
@@ -8598,7 +8642,11 @@ static void __attribute__((noinline)) p25t_tick(radio_sm_t *sm, uint32_t now_ms)
 				radio_p25_trunk_talk_end();	// released meanwhile
 			} else if (!p25t_tx_ok(hz)) {
 				radio_p25_trunk_talk_end();
+#if CONFIG_PART95_FM_ONLY
+				deny(sm, radio_part95_hz(hz) ? TXDENY_PART95 : TXDENY_BAND);
+#else
 				deny(sm, TXDENY_BAND);
+#endif
 			} else {
 				sm->p25_talk = true;
 				air_key(sm, now_ms, hz);
@@ -9153,6 +9201,12 @@ static void ptt_up(radio_sm_t *sm, uint32_t now_ms)
 
 bool radio_sm_hotspot_freq_ok(uint32_t rx_hz, uint32_t tx_hz)
 {
+#if CONFIG_PART95_FM_ONLY
+	// The hotspot relays DMR, a digital mode: no FRS/GMRS frequency there (w2wfp.md 62)
+	if (radio_part95_hz(rx_hz) || radio_part95_hz(tx_hz)) {
+		return false;
+	}
+#endif
 #if CONFIG_AM_RX
 	if (radio_am_tx_refused(tx_hz)) {
 		return false;	// never a transmitter in the air band
@@ -11432,6 +11486,12 @@ static bool mode_allowed(const radio_sm_t *sm, int32_t mode)
 	if (sm->view.ch.kind != CODEPLUG_KIND_NONE || mode == sm->view.ch.mode) {
 		return false;
 	}
+#if CONFIG_PART95_FM_ONLY
+	// Part 95: only FM on FRS/GMRS (w2wfp.md 62)
+	if (mode != RADIO_MODE_FM && radio_part95_hz(sm->view.ch.rx_hz)) {
+		return false;
+	}
+#endif
 	switch (mode) {
 	case RADIO_MODE_FM:
 		return sm->view.vfo ? CONFIG_VFO_FM : CONFIG_FM;

@@ -1748,14 +1748,14 @@ private E line keeps digital there. Build switch `CONFIG_PART95_FM_ONLY`, on in 
 | | |
 |---|---|
 | Frequencies | 462.550-462.725 MHz (FRS/GMRS 1-7, 15-22, GMRS repeater outputs) and 467.550-467.725 MHz (FRS 8-14, GMRS repeater inputs), ends included (`radio_part95.h`) |
-| Radio | PTT on a DMR, P25 or NXDN channel or VFO whose TX frequency is there is refused: `tx_deny=part95`, "FRS/GMRS: FM only", then "Pick an FM channel" or, in the VFO, "Switch the VFO to FM". DMR text and positions there are refused the same way. Receive is unchanged. A trunked channel's frequencies are the system's and aren't checked |
-| CPS | A channel with TX there, a mode other than FM and RX only off is an error (`part95_fm_only`): the codeplug isn't written until it is FM or RX only. Imported channels are checked the same way |
+| Radio | PTT on a DMR, P25 or NXDN channel or VFO whose TX frequency is there is refused: `tx_deny=part95`, "FRS/GMRS: FM only", then "Pick an FM channel" or, in the VFO, "Switch the VFO to FM". DMR text and positions there are refused the same way. In P2.3.0 receive was unchanged and a trunked channel's frequencies weren't checked; P2.5.1 changes both (section 62) |
+| CPS | In P2.3.0 a channel with TX there, a mode other than FM and RX only off was an error (`part95_fm_only`): the codeplug was not written until it was FM or RX only. P2.5.1 refuses RX-only digital too and checks the system records (section 62) |
 | Probe | `PART95_FM_ONLY` in the build's features |
 
-Open: whether a receive-only digital channel there stays allowed (it is now).
+Open in P2.3.0: whether a receive-only digital channel there stays allowed (it was). P2.5.1 closes it: digital receive there is refused too (section 62).
 
-Tests: radioListenBandsTest (`test_part95`: the band's ends, DMR refused, FM keys, a TX frequency just outside keys),
-the app's w2wfp tests (the editor's check).
+Tests (P2.3.0): radioListenBandsTest (`test_part95`: the band's ends, DMR refused, FM keys, a TX frequency just outside keys),
+the app's w2wfp tests (the editor's check). P2.5.1 replaces and extends them (section 62).
 
 ## 54. 2.3.0: no satellite passes
 
@@ -2382,3 +2382,173 @@ and Transfer behavior; version number (still 2.5.0); Lab2.0, W2WFP25 or encrypti
 images are present before packaging; `release` uploads the same six asset names and its body is the plain release notes.
 `desktop/buildlib/build.py` `W2_EDITOR_RADIOS` still supplies `radios.json`; the flasher filters to boards with bundled
 records.
+## 62. P2.5.1: FRS/GMRS is FM only, receive and transmit
+
+**Statement with bounds.** In the public P line, the FRS/GMRS frequencies of 47 CFR Part 95 take FM receive and FM
+transmit only. No DMR, P25 or NXDN function receives or transmits there, whatever the codeplug, VFO, scan, zone,
+trunk system, paging or data request says. The private E line keeps no Part 95 limit.
+
+The frequency predicate is `radio_part95_hz(hz)` in `core/radio/radio_part95.h`:
+
+    true  iff  462550000 <= hz <= 462725000  or  467550000 <= hz <= 467725000
+
+Both ends are channels, so both bounds include the ends. `hz` is compared with the RX frequency (`rx_hz`) for receive
+and with the TX frequency (`tx_hz` or the keyed frequency) for transmit. No check uses a channel or system name or
+label. A channel is digital when `mode != RADIO_MODE_FM` or `kind != CODEPLUG_KIND_NONE`; a kind channel (trunked,
+Capacity Plus, Connect Plus, paging and the rest) is therefore never exempt, even if its mode byte is FM.
+
+**Precondition.** `CONFIG_PART95_FM_ONLY` defaults to `0` (`core/config.h`). The P build sets `?= y` in
+`boards/dm32/config.mk`; `boards/dm36/config.mk` includes that file, so DM-36 gets the same value. Every firmware
+change sits inside `#if CONFIG_PART95_FM_ONLY`, including the headers that are only used by the checks. With the
+switch at 0 the preprocessor removes all of it: E firmware compiles no Part 95 check and has no new limit.
+
+### 62.1 Receive
+
+**Statement.** `channel_read()` (`core/radio/radio_sm.c`) decodes the stored channel and applies the receive guard
+before the caller can tune or decode it:
+
+    if ((ch->mode != RADIO_MODE_FM || ch->kind != CODEPLUG_KIND_NONE) && radio_part95_hz(ch->rx_hz))
+            return false;
+
+The one-line reason comment is directly above it: "Part 95: only FM receives on FRS/GMRS: a digital channel is
+refused here, before it can tune or decode". Every channel load, zone selection, channel step, scan visit and
+trunk fallback reads through `channel_read()` (the T3 fallback re-read in `t3_tick` was changed from
+`codeplug_channel` to `channel_read`).
+
+**Proof.** If the channel is digital and `rx_hz` is in either closed band, `channel_read` returns false: the channel
+is not loaded, the view stays on the old channel, and no tune or decoder starts. If the RX frequency is outside both
+bands, the guard is false and the channel loads as before (a DMR channel at 462.7375 MHz stays DMR). If the channel is
+FM with `kind == NONE`, the mode test is false and FM receive and transmit stay allowed, including a split FM channel
+whose RX is outside and TX is inside. A split digital channel with RX outside and TX inside loads; its PTT is refused
+by the transmit guard below, and the host test holds that case. The band ends are inclusive (462.550, 462.725,
+467.550 and 467.725 MHz refused for digital; 462.5375, 462.7375, 467.5375 and 467.7375 MHz accepted). The tests
+mount an FM channel named `NameGmrs` at 146.520 MHz (allowed) and a DMR channel named `Innocent` at 462.5625 MHz
+(refused): the name has no effect.
+
+**VFO.** `tune()` forces the VFO channel to `RADIO_MODE_FM` when the VFO frequency is in the band and the mode is not
+FM; `mode_allowed()` refuses a mode change to a non-FM mode while the VFO RX frequency is in the band. FM PTT keys
+on the band; a DMR VFO just outside stays DMR and becomes FM when moved into the band.
+
+**Zone, channel and scan limits.** No storage limit changes: 1024 codeplug channels, 68 zones, and the CPS limits
+(1024 channels, 68 zones, 100 channels and 64 talk groups in a zone) stay as they were. A blocked channel stays in
+its codeplug slot and zone list, so it still counts toward those limits, but it cannot be selected or tuned. A
+channel step skips it (the test steps from `GmrsFM` over the refused `UhfDMR` to `DmrSplit`), and a zone scan visits
+only members that `channel_read` accepts: with `GmrsFM`, refused `GmrsDMR`, refused `UhfDMR`, `FmSplit` and refused
+`Innocent`, the scan saw positions 0 and 3 only and never tuned a DMR mode or a Part 95 receive frequency.
+
+### 62.2 Transmit
+
+**Statement.** The existing deny in `tx_check()` now tests the mode and kind and removes the old `!trunk`
+exemption:
+
+    if ((ch->mode != RADIO_MODE_FM || ch->kind != CODEPLUG_KIND_NONE) && radio_part95_hz(ch->tx_hz))
+            return TXDENY_PART95;
+
+`key_tx()` (`core/radio/radio_sm.c`) has the same guard on the frequency passed to key the transmitter. The radio's
+transmitter paths pass through `tx_check()` and `key_tx()`: keypad PTT, scan hit, trunking grant or burst, paging, data
+(DMR text, positions, packet/radio check) and beacons. The DMR hotspot, which relays DMR, is refused at its frequency
+check as well. `p25t_tx_ok()` adds `!radio_part95_hz(hz)` for a talk grant and an inbound burst; `p25t_tick()` reports
+`TXDENY_PART95` and never keys. The error text stays "FRS/GMRS: FM only", with "Pick an FM channel" or, in the VFO,
+"Switch the VFO to FM".
+
+**Proof.** If a digital channel or a kind channel has TX in a closed band, `tx_check` returns `TXDENY_PART95` before
+any keying, and `key_tx` independently refuses any non-FM or kind channel keying inside the band. No source can key
+there. FM TX in the band remains: `GmrsFM` receives and transmits on 462.5625 MHz, a split FM channel with RX
+446.00625 MHz and TX 462.5625 MHz transmits there, and FM paging on 462.5625 MHz keys and goes on air. A split DMR
+channel whose RX is outside but TX is 462.5625 MHz is refused: `TXDENY_PART95`, no `key_tx` call, no air, and its
+DMR text and queued radio check fail with `data_deny`/`packet_deny` `TXDENY_PART95` and no air or keying. FM paging is
+allowed; paging on the split DMR channel is refused with no keying.
+
+### 62.3 Trunking receive and transmit
+
+**Statement.** Digital trunk systems get their frequencies from system records or grants, not from the channel's FM
+check. They are guarded at three levels: record readers refuse Part 95 frequencies whole, retune functions never tune
+them, and keying refuses them.
+
+| System | Record/selection guard | Tune guard | Transmit guard |
+|---|---|---|---|
+| DMR Tier III | `radio_t3_load` and `usable` (`radio_trunk_cp.c`) refuse the system if any channel entry RX or TX is in the band, or if the fixed plan's first LCN (base and split) is in the band. `radio_t3_fallback` refuses a digital fallback channel with RX in the band. The system is marked unavailable | `t3_retune` refuses a control or traffic channel with RX or TX in the band, including learned and staged channels | `tx_check`/`key_tx`; unavailable system never reaches PTT |
+| DMR Capacity Plus | `cp_plug_parse` (`core/dmr/trunk/cp_plug.c`) refuses the whole system if any repeater RX or TX is in the band | `cp_retune` refuses a repeater with RX or TX in the band | `tx_check`/`key_tx` |
+| DMR Connect Plus | `cn_plug.c` `parse_impl` refuses the whole system if any LCN frequency is in the band | `cn_retune` refuses an LCN frequency in the band | `tx_check`/`key_tx` |
+| P25 conventional | `channel_read` refuses RX in the band; split RX outside/TX inside loads | `tune` as any channel | `tx_check`/`key_tx` returns `TXDENY_PART95` |
+| P25 trunk | `radio_p25_begin` (`radio_p25.c`) refuses the control-channel set whole if any control RX or TX is in the band | `trunk_hz_ok` refuses any control, voice or data frequency in the band and counts it untuned | `p25t_tx_ok` refuses a talk grant/inbound burst in the band; `p25t_tick` denies `TXDENY_PART95`; `tx_check` refuses a trunk channel record with TX there |
+
+**Proof.** A DMR Tier III system with a control or payload channel RX or TX in the band is not usable and does not
+load; a fixed plan whose base or first split is in the band is refused; a clear fixed plan loads; a staged learned
+control channel never camps or tunes; the fallback refuses a DMR channel on 462.5625 MHz but accepts an FM one. A
+Capacity Plus system with a repeater on 462.5625/467.5625 MHz and a Connect Plus system with an LCN on 467.5625 MHz are
+both refused whole and the channel is unavailable with no keying. A P25 trunk system with a control channel RX or TX
+in the band fails `radio_p25_begin` with `begin_fails` and no engine; a voice grant at 462.5625 MHz leaves the radio
+untuned at the control frequency (`trunk_untuned`); a talk grant at 462.5625 MHz is denied `TXDENY_PART95` with no
+transmit call and no air. A fixed-plan T3 channel outside the first LCN that resolves into the band is also never
+tuned because every `t3_retune` checks its RX and TX frequencies. The P25 identifier-plan grant test and the CPS system
+checks cover the frequency-plan side.
+
+### 62.4 CPS validation and write path
+
+**Statement.** The desktop CPS has the same inclusive band predicate `part95Band(hz)` in
+`desktop/cps/static/js/codeplug/channelmodes.js`. In `model.js` a channel gets error `part95_fm_only` when:
+
+    (c.mode !== "fm" || !!c.kind)  &&  (part95Band(c.rxHz) || part95Band(c.txHz))
+
+This applies to RX and TX, plain channels and kind channels, and includes RX-only channels (the previous RX-only
+escape is removed). `validateModes()` calls each system module's `part95Freqs` and emits `part95_fm_only` on the
+system's `entries` field (or `fields` when there are no entries): Tier III channel entries RX/TX and fixed plan base
+with `base + split` and `base - split`; P25 control entries RX/TX and identifier plan base with `base + offset`;
+Capacity Plus repeater RX/TX; Connect Plus LCN frequencies. The message in all four `i18n` files is: "The RX or TX
+frequency is an FRS/GMRS channel, where only FM is allowed. Choose another frequency, or set the mode to FM." The
+amateur-band warning that lists AES and the NXDN scrambler is unchanged; no web CPS exists or was added.
+
+**Proof.** `saveFile()` and `planWrite()` in `desktop/cps/static/js/editor/app.js` both begin with
+`const errors = problems().filter((p) => p.level === "error"); if (errors.length) ...`; `problems()` calls
+`validate(S.model, ...)`. Since `part95_fm_only` has level `error`, the save/export path and the radio write path
+stop before encoding or connecting. The editor shows the error and the write is refused. An FM channel with RX/TX
+in the band validates clean; a digital channel with RX, TX or both in the band fails, including RX-only and kind
+channels; a digital channel just outside the band is accepted; a radio's system record with a Part 95 frequency
+fails validation with `part95_fm_only`; and changing only the channel name does not change the result. Limits are
+unchanged: the channel and zone validation and counts are the same, and a bad channel still takes its slot in the
+CPS model until the user removes or changes it. The P2.5.0 dual-firmware CPS flasher and radio picker (section 61)
+stay unchanged; the Part 95 validation applies to codeplugs for both DM-32UV and DM-36.
+
+### 62.5 What is now blocked that was not before
+
+Section 53 (P2.3.0) denied only non-FM transmit with `TXDENY_PART95`; receive was unchanged, trunked channels were
+exempt, and the CPS allowed RX-only digital channels and did not check trunk systems. P2.5.1 adds:
+
+| Function | Before (P2.3.0) | Now (P2.5.1) |
+|---|---|---|
+| Digital receive on FRS/GMRS | Allowed; RX-only digital was explicitly allowed | `channel_read` refuses a digital or kind channel when RX is in the band, so it cannot select, step, scan, tune or decode |
+| Digital channel with RX in the band, TX outside | Received; only TX outside checked | Refused whole at selection; cannot receive |
+| Digital channel with RX outside, TX in the band | Received; PTT denied | Still receives outside, PTT refused `TXDENY_PART95` (now also refused in CPS unless FM) |
+| Kind channels (trunked, CP, CN, paging kinds) | Mode test could miss a kind channel; trunked TX exempt | Kind is checked with mode everywhere; TX checked even for `P25_TRUNK` |
+| DMR Tier III, Capacity Plus, Connect Plus systems with Part 95 frequencies | Receive and tuning unrestricted; no record check | Refused whole at load/selection; every retune guard blocks any learned or staged frequency in the band |
+| P25 trunk with Part 95 control, voice or data frequencies | Receive allowed; only PTT checked | Control system refused whole; voice/data grants never tuned; talk grants denied `TXDENY_PART95` |
+| Digital VFO on FRS/GMRS | Could select a digital VFO and receive there; PTT refused | Forced to FM or digital mode selection refused; FM keys |
+| DMR hotspot with Part 95 RX or TX | Allowed if in band | `radio_sm_hotspot_freq_ok` refuses when either frequency is in the band |
+| P25/DMR fallback channel on Part 95 | A digital fallback could be read and chosen | Digital fallback with RX there refused; FM fallback accepted |
+| CPS RX-only digital channel on Part 95 | Accepted and written | Error `part95_fm_only`; not saved or written |
+| CPS system records with Part 95 frequencies | Not checked | Tier III, P25, CP and CN systems with Part 95 entries/plans/repeaters/LCNs are errors and are not saved or written |
+| CPS write path | TX-only check with RX-only escape | RX and TX FM-only check; all four system writers checked; save/export and radio write stop on errors |
+
+**Kept.** FM receive and transmit on FRS/GMRS including split FM and FM paging; DMR, P25 and digital modes just
+outside the band; trunk systems clear of the band; the amateur AES/NXDN scrambler warning; private E firmware with no
+Part 95 limit; no web CPS.
+
+### 62.6 Tests
+
+`make -C tests/host` passes (all host binaries). The Part 95 cases are:
+
+| Test | Checks | What it proves |
+|---|---|---|
+| `tests/host/radioListenBandsTest` (`test_part95`, build with `CONFIG_PART95_FM_ONLY=1`) | 294 PASSED | Band ends and just-outside values; digital channels refused at selection by frequency only (`GmrsDMR`, `UhfDMR`, `DmrRxEnd`, `Innocent`, `GmrsP25`, `GmrsNxdn`); `NameGmrs` FM accepted; `GmrsFM` RX and TX; step skips refused; split DMR PTT denied; `FmSplit` TX keys; `DmrJust` outside stays DMR; zone scan visits usable channels only; VFO force/refuse and FM TX; hotspot refusals |
+| `tests/host/radioCoreTestP25TPart95` (build with `CONFIG_PART95_FM_ONLY=1`, P25 and DMR trunk) | 7863 PASSED | T3 record/plan/fallback/staged checks, CP and CN records, DMR data and queued radio check, hotspot, FM paging and split DMR paging refusal; P25 trunk control refusal, untuned voice grant, granted-talk denial, conventional P25 RX/TX split |
+| `tests/host/cpPlugTestPart95` | 99 checks, 0 failures | CP repeater RX/TX bounds inclusive, just outside accepted, stored bad record refused/whole system unusable, clear record loads |
+| `tests/host/cnPlugTestPart95` | 52 checks, 0 failures | CN LCN bounds inclusive, just outside accepted, stored bad record refused/whole system unusable, clear record loads |
+| `desktop/test/w2wfp.test.mjs` | 81 tests pass | Channel validation for RX, TX, RX-only, kind, names and outside frequencies; T3 entries and plan, P25 control and identifier, CP repeaters, CN LCNs; en message wording; save and write gates in `app.js` |
+
+**Interaction checks.** Selection and step skip blocked channels without changing the view; zone scan never visits
+them; a blocked channel keeps its slot and counts toward channel and zone limits; split digital channels with RX
+outside and TX inside still receive outside but refuse PTT on the FRS/GMRS TX frequency; FM on FRS/GMRS works in a
+normal channel, a split channel, the VFO and paging; trunked system records and grants never tune or key on Part 95
+frequencies; CPS channel and system errors stop both file export and radio writes. The default host build
+(`CONFIG_PART95_FM_ONLY=0`) and the existing tests still pass, which is the E firmware case.

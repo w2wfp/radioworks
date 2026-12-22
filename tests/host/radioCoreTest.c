@@ -12,6 +12,7 @@
 extern board_t board;	// what the core's inline helpers read (ref_trim.h): the writable one, defined below
 #include "radio/voice_audio.h"
 #include "radio/radio_sm.h"
+#include "radio/radio_part95.h"
 #include "codeplug/codeplug_modes.h"
 #if CONFIG_APRS
 #include "aprs/aprs_beacon.h"	// APRS_WHY_*
@@ -55,6 +56,7 @@ extern board_t board;	// what the core's inline helpers read (ref_trim.h): the w
 #include "dmr/trunk/t3_pdu.h"
 #include "dmr/trunk/t3_sys.h"
 #include "dmr/trunk/cp_plug.h"
+#include "dmr/trunk/cn_plug.h"
 #endif
 #include "fuzz.h"
 #include "position/position.h"
@@ -1131,6 +1133,14 @@ static void req(uint8_t type, int32_t arg)
 	radio_req_t r = { type, arg, 0 };
 	radio_sm_request(&sm, &r, now);
 }
+
+#if CONFIG_PART95_FM_ONLY && CONFIG_DMR_TRUNK_TX
+static void req2(uint8_t type, int32_t arg, uint32_t arg2)
+{
+	radio_req_t r = { type, arg, arg2 };
+	radio_sm_request(&sm, &r, now);
+}
+#endif
 
 static void poll_for(uint32_t ms)
 {
@@ -10313,6 +10323,155 @@ static void test_p25_trunk_tx(void)
 	site.on = false;
 }
 
+#if CONFIG_PART95_FM_ONLY
+// Part 95 (w2wfp.md 62): P25 never receives or transmits on FRS/GMRS. A trunk system with a control channel on FRS/GMRS
+// is refused at selection (no engine, no tune to the band); a voice grant on a channel there is not followed; a talk
+// grant whose transmit frequency is there is denied with TXDENY_PART95 and nothing keyed; a conventional P25 channel
+// there is refused at selection, and a conventional channel with TX there receives but PTT is denied
+static void test_p25_trunk_part95(void)
+{
+	const radio_p25_view_t *v = &sm.view.p25;
+	radio_p25_stats_t st;
+	uint16_t fails;
+	int keyed;
+
+	// 1. Control channel on FRS/GMRS: the system is refused at selection, by frequency (rx, then tx)
+	setup_codeplug_p25();
+	add(3, "P25T sys", TS_CC1, RADIO_MODE_DMR, true, 2);
+	chans[3].kind = CODEPLUG_KIND_P25_TRUNK;
+	chans[3].system = 0;
+	memset(&stored_trunk, 0, sizeof stored_trunk);
+	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID, .cc_nac = TS_NAC };
+	stored_trunk.unit_id = 4321;
+	stored_trunk.ctl_count = 1;
+	stored_trunk.ctl[0] = (p25_ctl_t){ .chan = 0x1001, .rx_hz = 462562500 };
+	stored_trunk.ctl_site[0] = 7;
+	stored_trunk.iden_set = 1u << 1;
+	stored_trunk.iden[1] = (p25_iden_t){ .base_hz = TS_BASE, .spacing_hz = 12500, .type = P25_IDEN_FDMA };
+	stored_trunk.talk_group = 201;
+	memset(&site, 0, sizeof site);
+	site.cc_hz = TS_CC1;
+	site.voice_hz = TS_VOICE;
+	site.on = true;
+	start();
+	p25_defaults();
+	req(RREQ_ZONE_POS, 2);
+	radio_p25_stats(&st);
+	CHECK(sm.view.channel_number == 3 && sm.view.ch.mode == RADIO_MODE_P25 && !radio_p25_running());
+	CHECK(st.begin_fails >= 1 && hw.rx_hz != 462562500);
+	fails = st.begin_fails;
+	run(1000);
+	CHECK(!radio_p25_running() && hw.rx_hz != 462562500);
+	stored_trunk.ctl[0] = (p25_ctl_t){ .chan = 0x1001, .rx_hz = TS_CC1, .tx_hz = 467562500 };
+	req(RREQ_ZONE_POS, 0);
+	run(100);
+	req(RREQ_ZONE_POS, 2);
+	radio_p25_stats(&st);
+	CHECK(!radio_p25_running() && st.begin_fails > fails && hw.rx_hz != 467562500);
+
+	// 2. A voice grant on an identifier channel on FRS/GMRS is not followed: the receiver stays on the control channel
+	memset(&stored_trunk, 0, sizeof stored_trunk);
+	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID, .cc_nac = TS_NAC };
+	stored_trunk.unit_id = 4321;
+	stored_trunk.ctl_count = 1;
+	stored_trunk.ctl[0] = (p25_ctl_t){ .chan = 0x1001, .rx_hz = TS_CC1 };
+	stored_trunk.ctl_site[0] = 7;
+	stored_trunk.iden_set = 1u << 1;
+	stored_trunk.iden[1] = (p25_iden_t){ .base_hz = 462437500, .spacing_hz = 12500, .type = P25_IDEN_FDMA };
+	stored_trunk.talk_group = 201;
+	req(RREQ_ZONE_POS, 0);
+	run(100);
+	req(RREQ_ZONE_POS, 2);
+	run(1500);
+	CHECK(radio_p25_running() && radio_p25_trunked() && v->trunk == RADIO_P25_TRUNK_CONTROL && hw.rx_hz == TS_CC1);
+	radio_p25_reset_stats();
+	site.grant_tg = 201;
+	site.grant_ch = 0x100A;	// identifier 1, channel 10: 462.4375 + 10 * 12.5 kHz = 462.5625
+	run(2000);
+	radio_p25_stats(&st);
+	CHECK(st.trunk_untuned >= 1 && hw.rx_hz == TS_CC1 && hw.tx_hz != 462562500);
+	site.grant_tg = 0;
+	run(3000);
+
+	// 3. A talk grant whose transmit frequency is on FRS/GMRS (voice RX 457.5625, TX +5 MHz = 462.5625): denied with
+	//    the Part 95 reason, no voice call started and nothing keyed on the voice channel
+	setup_codeplug_p25();
+	add(3, "P25T sys", TS_CC1, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_P25_TRUNK;
+	chans[3].system = 0;
+	chans[3].tx_hz = TS_CC1 + TS_OFFSET;
+	memset(&stored_trunk, 0, sizeof stored_trunk);
+	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID, .cc_nac = TS_NAC };
+	stored_trunk.unit_id = 4321;
+	stored_trunk.ctl_count = 1;
+	stored_trunk.ctl[0] = (p25_ctl_t){ .chan = 0x1001, .rx_hz = TS_CC1 };
+	stored_trunk.ctl_site[0] = 7;
+	stored_trunk.iden_set = 1u << 1;
+	stored_trunk.iden[1] = (p25_iden_t){ .base_hz = 457437500, .spacing_hz = 12500, .tx_offset_hz = TS_OFFSET,
+					     .type = P25_IDEN_FDMA };
+	stored_trunk.talk_group = 201;
+	memset(&site, 0, sizeof site);
+	site.cc_hz = TS_CC1;
+	site.cc_in_hz = TS_CC1 + TS_OFFSET;
+	site.voice_hz = 457562500;
+	site.ans_reg = site.ans_aff = SITE_ANS_NONE;
+	site.on = true;
+	start();
+	p25_defaults();
+	far_begin(TS_NAC, 1001, false, 201);
+	req(RREQ_ZONE_POS, 2);
+	CHECK(radio_p25_trunked() && radio_p25_trunk_tx());
+	run(4000);
+	CHECK(site.reg_rx >= 2 && v->trunk == RADIO_P25_TRUNK_CONTROL && hw.rx_hz == TS_CC1);
+	site.ans_reg = site.ans_aff = SITE_ANS_ACCEPT;
+	run(P25_ACC_RETRY_MS + 1000);
+	CHECK(v->treg == P25_REG_READY);
+	radio_p25_reset_stats();
+	site.ans_req = SITE_ANS_ACCEPT;
+	req(RREQ_PTT, 1);
+	run(800);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_PART95);
+	CHECK(v->treq == P25_REQ_IDLE && hw.tx_hz != 462562500 && !hw.keyed && far_heard.starts == 0);
+	radio_p25_stats(&st);
+	CHECK(st.tx_calls == 0);
+	req(RREQ_PTT, 0);
+	run(1500);
+	CHECK(!hw.keyed && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL);
+	req(RREQ_ZONE_POS, 0);
+	far_stop();
+	site.on = false;
+
+	// 4. A conventional P25 channel on FRS/GMRS is refused at selection; one with RX outside and TX there receives,
+	//    and PTT is denied with the Part 95 reason
+	setup_codeplug_p25();
+	add(9, "P25 gmrs", 462562500, RADIO_MODE_P25, false, 2);
+	zones[0].channels[2] = 9;
+	start();
+	p25_defaults();
+	aud.feed = true;
+	req(RREQ_ZONE_POS, 2);
+	run(100);
+	CHECK(sm.view.zone_pos == 0 && sm.view.channel_number == 1 && hw.rx_hz == 146520000 && !radio_p25_running());
+	add(9, "P25 split", 446100000, RADIO_MODE_P25, false, 2);
+	chans[9].tx_hz = 462562500;
+	req(RREQ_ZONE_POS, 0);
+	run(100);
+	req(RREQ_ZONE_POS, 2);
+	run(100);
+	CHECK(sm.view.channel_number == 9 && sm.view.ch.mode == RADIO_MODE_P25 && radio_p25_running() && hw.rx_hz == 446100000);
+	keyed = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	run(100);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_PART95 && hw.tx_calls == keyed && !hw.keyed);
+	req(RREQ_PTT, 0);
+	run(100);
+	req(RREQ_ZONE_POS, 0);
+	run(100);
+	setup_codeplug();
+	start();
+}
+#endif
+
 // A system heard naming WACN $BEEFF (blocked as $BEE00 is) gets nothing from the radio until power off: not on this visit, not when the
 // channel is left and taken again, not when the site later names another WACN. Power on again forgets it
 static void test_p25_trunk_wacn_nogo(void)
@@ -10521,6 +10680,9 @@ static void test_p25(void)
 #if CONFIG_P25_TRUNK
 	test_p25_trunk();
 	test_p25_trunk_tx();
+#if CONFIG_PART95_FM_ONLY
+	test_p25_trunk_part95();
+#endif
 #if CONFIG_SCAN
 	test_p25_trunk_scan();
 	test_p25_trunk_scan_zone64();
@@ -13026,6 +13188,47 @@ static void t3_cp_done(void)
 	setup_codeplug();
 }
 
+#if CONFIG_PART95_FM_ONLY
+// A Tier III system record for the Part 95 tests (w2wfp.md 62): system n with a control entry (key n) and, when base is
+// set, a fixed plan whose first LCN is 1
+static void t3_cp_write_sys(uint8_t n, uint32_t base, uint8_t sep, bool tx_low, uint32_t split)
+{
+	uint8_t v[CODEPLUG_SYS_HDR + 39];
+	uint8_t *b = &v[CODEPLUG_SYS_HDR];
+	memset(v, 0, sizeof v);
+	v[0] = CODEPLUG_SYSTYPE_DMR_TRUNK;
+	v[1] = CODEPLUG_SYS_TX;
+	v[3] = 4;
+	snprintf((char *)&v[12], 16, "Sys %u", n);
+	b[0] = T3_MODEL_SMALL;
+	b[1] = 5;
+	b[3] = T3_PAR_A;
+	b[4] = 2;
+	b[5] = (uint8_t)T3_OPT_PRIVATE;
+	if (base != 0) {
+		for (int i = 0; i < 4; i++) {
+			b[8 + i] = (uint8_t)(base >> (8 * i));
+			b[16 + i] = (uint8_t)(split >> (8 * i));
+		}
+		b[12] = 1;
+		b[14] = sep;
+		b[15] = tx_low ? 0x01u : 0;
+	}
+	kv_t3_set((uint16_t)(CODEPLUG_KEY_SYSTEM + n), v, sizeof v);
+}
+
+static void t3_cp_entry(uint16_t off, uint8_t sys, uint8_t flags, uint32_t rx, uint32_t tx)
+{
+	uint8_t c[CODEPLUG_SYS_ENTRY_HDR + 11] = { sys, CODEPLUG_ENTRY_CHANNEL, CODEPLUG_GROUP_NONE, flags, 1, 0 };
+	for (int i = 0; i < 4; i++) {
+		c[6 + i] = (uint8_t)(rx >> (8 * i));
+		c[10 + i] = (uint8_t)(tx >> (8 * i));
+	}
+	c[14] = 2;
+	kv_t3_set((uint16_t)(CODEPLUG_KEY_SYS_CHAN + off), c, sizeof c);
+}
+#endif
+
 // The cancel of an emergency alarm goes to the system that took it (another system's IDs are another network's): the
 // emergency ended on another system, the cancel waits until the radio is back on the alarm's
 static void test_t3_emergency_other_system(void)
@@ -13459,6 +13662,310 @@ static void cp_kind5_tag(uint16_t c, uint8_t n)
 	uint8_t t[CODEPLUG_TAG_HDR] = { CODEPLUG_KIND_DMR_CP, n, (uint8_t)check, (uint8_t)(check >> 8), CODEPLUG_TAG_TX };
 	kv_t3_set((uint16_t)(CODEPLUG_KEY_CH_TAG + c - 1u), t, sizeof(t));
 }
+
+#if CONFIG_PART95_FM_ONLY
+static void cp_kind5_part95_record(uint8_t n, uint32_t rx, uint32_t tx)
+{
+	uint8_t v[CODEPLUG_SYS_HDR + CP_PLUG_HDR + 2 * CP_PLUG_REP + 2 * CP_PLUG_TG];
+	uint8_t *b = &v[CODEPLUG_SYS_HDR];
+	memset(v, 0, sizeof v);
+	v[0] = CODEPLUG_SYSTYPE_DMR_CP;
+	v[1] = CODEPLUG_SYS_TX;
+	snprintf((char *)&v[12], 16, "CP Bad %u", n);
+	b[0] = CP_PLUG_VER;
+	b[1] = 0;
+	b[2] = 2;
+	b[3] = 2;
+	for (uint8_t i = 0; i < 2; i++) {
+		uint8_t *r = &b[CP_PLUG_HDR + i * CP_PLUG_REP];
+		uint32_t rxh = i == 0 ? rx : T3_RX_HZ + 12500u;
+		uint32_t txh = i == 0 ? tx : T3_TX_HZ + 12500u;
+		for (int k = 0; k < 4; k++) {
+			r[k] = (uint8_t)(rxh >> (8 * k));
+			r[4 + k] = (uint8_t)(txh >> (8 * k));
+		}
+		r[8] = 2;
+	}
+	b[CP_PLUG_HDR + 2 * CP_PLUG_REP] = 201;
+	b[CP_PLUG_HDR + 2 * CP_PLUG_REP + 2] = 9;
+	kv_t3_set((uint16_t)(CODEPLUG_KEY_SYSTEM + n), v, sizeof v);
+}
+
+static void cn_kind7_part95_record(uint8_t n, uint32_t hz)
+{
+	uint8_t v[CODEPLUG_SYS_HDR + CN_PLUG_HDR + CN_PLUG_SITE_HDR + CN_PLUG_ROW + 4];
+	uint8_t *b = &v[CODEPLUG_SYS_HDR];
+	memset(v, 0, sizeof v);
+	v[0] = CODEPLUG_SYSTYPE_DMR_CN;
+	v[1] = CODEPLUG_SYS_TX;
+	snprintf((char *)&v[12], 16, "CN Bad %u", n);
+	int p = 0;
+	b[p++] = CN_PLUG_VER;
+	b[p++] = 0;
+	b[p++] = 1;
+	b[p++] = 0;
+	b[p++] = 1;
+	b[p++] = 171;
+	b[p++] = 0;
+	b[p++] = CN_CC_ANY;
+	b[p++] = 1;
+	b[p++] = 1;
+	b[p++] = 0;
+	b[p++] = (uint8_t)(1 | 0x80);
+	for (int i = 0; i < 4; i++) {
+		b[p++] = (uint8_t)(hz >> (8 * i));
+	}
+	b[p++] = 1;
+	b[p++] = 201;
+	b[p++] = 0;
+	b[p++] = 0;
+	kv_t3_set((uint16_t)(CODEPLUG_KEY_SYSTEM + n), v, (uint8_t)(CODEPLUG_SYS_HDR + p));
+}
+
+static void cn_kind7_tag(uint16_t c, uint8_t n)
+{
+	uint16_t check = codeplug_name_check(chans[c].name);
+	uint8_t t[CODEPLUG_TAG_HDR] = { CODEPLUG_KIND_DMR_CN, n, (uint8_t)check, (uint8_t)(check >> 8), 0 };
+	kv_t3_set((uint16_t)(CODEPLUG_KEY_CH_TAG + c - 1u), t, sizeof(t));
+}
+
+// Part 95 (w2wfp.md 62): the radio refuses DMR digital carriers on FRS/GMRS from every source. A Tier III system with a
+// codeplug channel or fixed-plan channel there is refused whole (unusable, channel unavailable, nothing heard, nothing
+// sent); the same for Capacity Plus and Connect Plus records; a staged Tier III system with a control channel there
+// never camps or keys; a digital fallback channel there is refused; DMR data bursts are denied with the Part 95 reason;
+// the hotspot refuses those frequencies on either side; paging keys FM there and is refused on a digital channel
+static void test_part95_trunk_block(void)
+{
+	radio_t3_setup_t ld, fs;
+	channel_t out;
+	unsigned air;
+	int keyed;
+
+	// Tier III from the codeplug: a system channel on FRS/GMRS (RX, TX, or a payload channel) is refused whole
+	dmr_start(true);
+	sim.repeater = true;
+	sim.ticks_only = true;
+	kv_t3_clear();
+	add(7, "Ops A", T3_RX_HZ, RADIO_MODE_DMR, true, CODEPLUG_POWER_DEFAULT);
+	chans[7].tx_hz = T3_TX_HZ;
+	add(8, "Ops B", T3_RX_HZ, RADIO_MODE_DMR, true, CODEPLUG_POWER_DEFAULT);
+	chans[8].tx_hz = T3_TX_HZ;
+	t3_cp_write_sys(0, 0, 3, false, 0);
+	t3_cp_entry(0, 0, CODEPLUG_ENTRY_CONTROL, 462562500, T3_TX_HZ);
+	t3_cp_tag(7, 0);
+	t3_cp_tag(8, 0);
+	CHECK(!radio_t3_usable(0) && !radio_t3_load(0, &ld));
+	req(RREQ_ZONE, 0);
+	run(100);
+	req(RREQ_ZONE, 2);
+	req(RREQ_ZONE_POS, 0);
+	run(100);
+	CHECK(sm.view.channel_number == 7 && radio_t3v.sys == 1 && radio_t3v.unavail && !radio_t3v.on && sm.t3_tagged &&
+	      sm.view.ch.rx_only && !sm.t3_on);
+	CHECK(hw.rx_hz != 462562500);
+	air = sim.air_count;
+	keyed = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	run(100);
+	CHECK(sm.view.state != RS_TX && sim.air_count == air && hw.tx_calls == keyed);
+	req(RREQ_PTT, 0);
+	run(50);
+	t3_cp_entry(0, 0, CODEPLUG_ENTRY_CONTROL, T3_RX_HZ, 467562500);
+	CHECK(!radio_t3_usable(0) && !radio_t3_load(0, &ld));
+	t3_cp_entry(0, 0, CODEPLUG_ENTRY_CONTROL, T3_RX_HZ, T3_TX_HZ);
+	t3_cp_entry(1, 0, 0, 462562500, 462562500);	// a second, payload channel on FRS/GMRS
+	CHECK(!radio_t3_usable(0) && !radio_t3_load(0, &ld));
+
+	// Fixed plan: the first LCN on FRS/GMRS refuses the system too (TX there, and RX there through the split)
+	kv_t3_clear();
+	t3_cp_write_sys(0, 462562500, 3, false, 0);
+	t3_cp_entry(0, 0, CODEPLUG_ENTRY_CONTROL, T3_RX_HZ, T3_TX_HZ);
+	CHECK(!radio_t3_usable(0) && !radio_t3_load(0, &ld));
+	t3_cp_write_sys(0, 457562500, 3, true, 5000000);
+	CHECK(!radio_t3_usable(0) && !radio_t3_load(0, &ld));
+	t3_cp_write_sys(0, 450012500, 3, false, 0);	// clear of the band: usable
+	CHECK(radio_t3_usable(0) && radio_t3_load(0, &ld));
+	req(RREQ_ZONE, 0);
+	run(100);
+	kv_t3_clear();
+	setup_codeplug();
+
+	// Fallback: a digital fallback channel on FRS/GMRS is refused, an FM one there is fine
+	add(9, "FbDMR", 462562500, RADIO_MODE_DMR, false, 2);
+	chans[9].tx_hz = 446006250;
+	add(10, "FbFM", 462562500, RADIO_MODE_FM, false, 2);
+	radio_t3_reset(&fs);
+	fs.fb_chan = 9;
+	fs.fb_check = codeplug_name_check(chans[9].name);
+	CHECK(radio_t3_fallback(1, &fs, &out) == 0);
+	fs.fb_chan = 10;
+	fs.fb_check = codeplug_name_check(chans[10].name);
+	CHECK(radio_t3_fallback(1, &fs, &out) == 10 && out.mode == RADIO_MODE_FM);
+	setup_codeplug();
+
+	// A staged Tier III system with a control channel on FRS/GMRS never camps, tunes or keys
+	dmr_start(true);
+	sim.repeater = true;
+	sim.ticks_only = true;
+	radio_t3_setup_t *ts = radio_t3_staged();
+	radio_t3_reset(ts);
+	ts->cfg.own_id = T3_OWN;
+	ts->cfg.auth.model = T3_MODEL_SMALL;
+	ts->cfg.auth.net = 5;
+	ts->cfg.auth.category = T3_PAR_A;
+	ts->cfg.opts = T3_OPT_PRIVATE | T3_OPT_STUN;
+	ts->cc = 2;
+	ts->cfg.ctrl[0] = (t3_chan_t){ .lcn = 1, .rx_hz = 462562500, .tx_hz = T3_TX_HZ, .cc = 2 };
+	ts->cfg.nctrl = 1;
+	ts->chans[0] = ts->cfg.ctrl[0];
+	ts->nchans = 1;
+	ts->cfg.tg[0] = (t3_tg_t){ T3_TG, T3_TG_LISTEN | T3_TG_TALK };
+	ts->cfg.ntg = 1;
+	radio_t3_fix(ts);
+	air = sim.air_count;
+	keyed = hw.tx_calls;
+	req(RREQ_T3, RADIO_T3_START);
+	run(1000);
+	CHECK(hw.rx_hz != 462562500 && radio_t3v.state != T3_CAMPED && !hw.keyed);
+	req(RREQ_PTT, 1);
+	run(200);
+	CHECK(sm.view.state != RS_TX && hw.tx_calls == keyed && sim.air_count == air);
+	req(RREQ_PTT, 0);
+	run(100);
+	req(RREQ_T3, RADIO_T3_STOP);
+	run(100);
+	sim.repeater = false;
+	sim.ticks_only = false;
+	setup_codeplug();
+
+	// Capacity Plus: a repeater on FRS/GMRS (RX or TX) refuses the record whole; the channel is unavailable, silent,
+	// cannot key
+	dmr_start(true);
+	sim.repeater = true;
+	sim.ticks_only = true;
+	kv_t3_clear();
+	add(9, "CP Bad", T3_RX_HZ, RADIO_MODE_DMR, true, CODEPLUG_POWER_DEFAULT);
+	chans[9].tx_hz = T3_TX_HZ;
+	chans[9].color_code = 2;
+	chans[9].contact = 1;
+	cp_kind5_part95_record(0, 462562500, T3_TX_HZ);
+	cp_kind5_tag(9, 0);
+	CHECK(!radio_cp_usable(0));
+	zones[2].channels[2] = 9;
+	zones[2].count = 3;
+	req(RREQ_ZONE, 0);
+	run(100);
+	req(RREQ_ZONE, 2);
+	req(RREQ_ZONE_POS, 2);
+	run(100);
+	CHECK(sm.view.channel_number == 9 && !sm.cp_on && radio_t3v.sys == 1 && radio_t3v.unavail && !radio_t3v.on &&
+	      sm.t3_tagged && sm.view.ch.rx_only);
+	CHECK(hw.rx_hz != 462562500);
+	air = sim.air_count;
+	keyed = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	run(100);
+	CHECK(sm.view.state != RS_TX && sim.air_count == air && hw.tx_calls == keyed);
+	req(RREQ_PTT, 0);
+	run(50);
+	cp_kind5_part95_record(0, T3_RX_HZ, 467562500);
+	CHECK(!radio_cp_usable(0));
+	req(RREQ_ZONE, 0);
+	run(100);
+	zones[2].count = 2;
+	kv_t3_clear();
+	sim.repeater = false;
+	sim.ticks_only = false;
+	setup_codeplug();
+
+	// Connect Plus: an LCN on FRS/GMRS refuses the record whole; the channel is unavailable, silent, cannot key
+	dmr_start(true);
+	sim.repeater = true;
+	sim.ticks_only = true;
+	kv_t3_clear();
+	add(10, "CN Bad", T3_RX_HZ, RADIO_MODE_DMR, true, CODEPLUG_POWER_DEFAULT);
+	chans[10].tx_hz = T3_TX_HZ;
+	cn_kind7_part95_record(0, 462562500);
+	cn_kind7_tag(10, 0);
+	CHECK(!radio_cn_usable(0));
+	zones[2].channels[2] = 10;
+	zones[2].count = 3;
+	req(RREQ_ZONE, 0);
+	run(100);
+	req(RREQ_ZONE, 2);
+	req(RREQ_ZONE_POS, 2);
+	run(100);
+	CHECK(sm.view.channel_number == 10 && !sm.cn_on && radio_t3v.sys == 1 && radio_t3v.unavail && !radio_t3v.on &&
+	      sm.t3_tagged && sm.view.ch.rx_only);
+	CHECK(hw.rx_hz != 462562500);
+	air = sim.air_count;
+	keyed = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	run(100);
+	CHECK(sm.view.state != RS_TX && sim.air_count == air && hw.tx_calls == keyed);
+	req(RREQ_PTT, 0);
+	run(50);
+	req(RREQ_ZONE, 0);
+	run(100);
+	zones[2].count = 2;
+	kv_t3_clear();
+	sim.repeater = false;
+	sim.ticks_only = false;
+	setup_codeplug();
+
+	// DMR data: a data channel whose TX is on FRS/GMRS is held back with the Part 95 reason
+	dmr_start(true);
+	chans[4].tx_hz = 462562500;
+	reload_channel();
+	run(50);
+	CHECK(sm.view.data_deny == TXDENY_PART95 && sm.view.packet_deny == TXDENY_PART95);
+	air = sim.air_count;
+	keyed = hw.tx_calls;
+	CHECK(dmr_signal_radio_check(9990001));
+	run(50);
+	uint8_t skind;
+	uint32_t sdst;
+	CHECK(dmr_signal_state(&skind, &sdst) == DMR_REQ_FAILED);	// refused before any burst: the channel says no
+	CHECK(sim.air_count == air && hw.tx_calls == keyed && sm.view.data_deny == TXDENY_PART95);
+
+	// The hotspot, which relays DMR, refuses FRS/GMRS on either side
+	CHECK(!radio_sm_hotspot_freq_ok(462562500, 462562500));
+	CHECK(!radio_sm_hotspot_freq_ok(462562500, 438500000));
+	CHECK(!radio_sm_hotspot_freq_ok(438500000, 462562500));
+	CHECK(!radio_sm_hotspot_freq_ok(467725000, 467725000));
+	CHECK(radio_sm_hotspot_freq_ok(438500000, 438500000));
+
+	// Paging: FM on FRS/GMRS keys through the same path and goes on air there; a digital channel with TX there refuses
+	setup_codeplug();
+	add(9, "FRS FM", 462562500, RADIO_MODE_FM, false, 2);
+	add(10, "SplitDMR", 446006250, RADIO_MODE_DMR, false, 2);
+	chans[10].tx_hz = 462562500;
+	zones[0].channels[2] = 9;
+	zones[0].channels[3] = 10;
+	start();
+	req(RREQ_ZONE_POS, 2);
+	run(100);
+	CHECK(sm.view.channel_number == 9 && sm.view.ch.mode == RADIO_MODE_FM && hw.rx_hz == 462562500);
+	radio_settings_t rs = sm.set;
+	rs.sig_fm[SIG_EV_BEGIN] = SIG_OUT_OFF;
+	radio_sm_set_settings(&sm, &rs, now);
+	keyed = hw.tx_calls;
+	req2(RREQ_PAGE, (int32_t)((1000u << 16) | 300u), (1500u << 16) | 300u);
+	run(50);
+	CHECK(sm.view.state == RS_TX && sm.page_on && hw.tx_calls == keyed + 1 && hw.tx_hz == 462562500 && hw.keyed);
+	run(1400);
+	CHECK(sm.view.state != RS_TX && !sm.page_on && !hw.keyed);
+	req(RREQ_ZONE_POS, 3);
+	run(100);
+	CHECK(sm.view.channel_number == 10 && sm.view.ch.mode == RADIO_MODE_DMR && hw.rx_hz == 446006250);
+	keyed = hw.tx_calls;
+	req2(RREQ_PAGE, (int32_t)((1000u << 16) | 300u), (1500u << 16) | 300u);
+	run(50);
+	CHECK(sm.view.state != RS_TX && !sm.page_on && hw.tx_calls == keyed);
+	setup_codeplug();
+	start();
+}
+#endif
 
 static void cp_kind5_burst(uint8_t kind, uint8_t ts, uint8_t cc, const uint8_t lc[DMR_LC_BYTES])
 {
@@ -14662,6 +15169,9 @@ int main(void)
 	test_t3_learn_syscode();
 #if CONFIG_DUAL_WATCH
 	test_t3_dual();
+#endif
+#if CONFIG_PART95_FM_ONLY
+	test_part95_trunk_block();
 #endif
 #endif
 	test_dmr_stalled();

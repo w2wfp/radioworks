@@ -3,6 +3,9 @@
 // A Capacity Plus system record read into the follower engine's settings (cp_plug.h, docs/spec/dmr-capacity-plus.md 1)
 #include <string.h>
 #include "dmr/trunk/cp_plug.h"
+#if CONFIG_PART95_FM_ONLY
+#include "radio/radio_part95.h"
+#endif
 
 #if CONFIG_DMR_TRUNK
 
@@ -110,6 +113,12 @@ bool cp_plug_parse(const codeplug_system_t *h, const uint8_t *block, int len, cp
 		out->rep[i].rx_hz = rd32(p);
 		out->rep[i].tx_hz = rd32(p + 4);
 		out->rep[i].cc = p[8];
+#if CONFIG_PART95_FM_ONLY
+		// Part 95: DMR is digital: a system with a repeater on FRS/GMRS is refused whole (w2wfp.md 62)
+		if (radio_part95_hz(out->rep[i].rx_hz) || radio_part95_hz(out->rep[i].tx_hz)) {
+			return false;
+		}
+#endif
 		if (out->rep[i].rx_hz == 0) {
 			return false;	// a repeater with no receive frequency is not one the radio can follow
 		}

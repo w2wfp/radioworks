@@ -24,7 +24,9 @@ static int checks;
 static uint32_t now;
 
 static struct {
-	uint32_t rx_hz;
+	uint32_t rx_hz, tx_hz;
+	radio_mode_t mode;
+	bool keyed;
 	int rx_calls, am_calls, tx_calls;
 	bool am;		// the receiver is in AM (rx_am since the last rx / set_mode)
 	radio_bw_t am_bw;
@@ -79,7 +81,7 @@ static const hal_bcast_t fake_bcast = {
 };
 
 static void r_init(void) {}
-static void r_set_mode(radio_mode_t m) { (void)m; hw.am = false; }
+static void r_set_mode(radio_mode_t m) { hw.mode = m; hw.am = false; }
 static bool r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
 {
 	(void)bw;
@@ -102,14 +104,15 @@ static bool r_rx_am(uint32_t hz, radio_bw_t bw)
 }
 static bool r_tx(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t)
 {
-	(void)hz;
+	hw.tx_hz = hz;
 	(void)bw;
 	(void)p;
 	(void)t;
 	hw.tx_calls++;
+	hw.keyed = true;
 	return true;
 }
-static void r_tx_off(void) {}
+static void r_tx_off(void) { hw.keyed = false; }
 static void r_status(radio_status_t *st)
 {
 	st->noise = 120;	// the FM squelch never opens here: AM uses the signal level (below)
@@ -179,7 +182,7 @@ const board_t board = {
 };
 
 // ---- fake codeplug ----
-#define NCH 11
+#define NCH 20
 static channel_t chans[NCH + 1];
 static zone_t zone;
 
@@ -255,8 +258,11 @@ static void add(uint16_t n, const char *name, uint32_t rx, uint32_t tx, uint8_t 
 
 // Positions: 0 Tower 118.100 (an FM channel in the standard codeplug, TX allowed by the codeplug), 1 ATIS 127.850
 // with an RX tone set, 2 Simplex 146.520, 3 AirDMR 120.000 stored as DMR, 4 Split RX 146.520 TX 136.500, 5 Edge
-// 136.975, 6 WXYZ 101.100 (broadcast, with an RX tone), 7 BcDMR 99.900 stored as DMR; W2WFP P line (w2wfp.md 53):
-// 8 GmrsDMR 462.5625 DMR, 9 GmrsFM 462.5625 FM, 10 UhfDMR 462.5500 RX, 462.5375 TX, DMR (just outside)
+// 136.975, 6 WXYZ 101.100 (broadcast, with an RX tone), 7 BcDMR 99.900 stored as DMR; W2WFP P line (w2wfp.md 53, 62):
+// 8 GmrsDMR 462.5625 DMR, 9 GmrsFM 462.5625 FM, 10 UhfDMR 462.5500 RX, 462.5375 TX, DMR (just outside);
+// 11 DmrSplit RX 446.00625 TX 462.5625 DMR, 12 FmSplit RX 446.00625 TX 462.5625 FM, 13 DmrRxEnd 467.725 DMR,
+// 14 DmrJust 462.7375/446.00625 DMR, 15 NameGmrs "GMRS 462.5625" FM on 146.520, 16 Innocent "Ham" 462.5625 DMR,
+// 17 GmrsP25 462.5625 P25, 18 GmrsNxdn 467.600 NXDN, 19 GmrsFmEnd 467.725 FM
 static void setup_codeplug(void)
 {
 	add(1, "Tower", 118100000, 118100000, RADIO_MODE_FM);
@@ -272,6 +278,15 @@ static void setup_codeplug(void)
 	add(9, "GmrsDMR", 462562500, 462562500, RADIO_MODE_DMR);
 	add(10, "GmrsFM", 462562500, 462562500, RADIO_MODE_FM);
 	add(11, "UhfDMR", 462550000, 462537500, RADIO_MODE_DMR);	// receives on FRS 15, transmits below it
+	add(12, "DmrSplit", 446006250, 462562500, RADIO_MODE_DMR);
+	add(13, "FmSplit", 446006250, 462562500, RADIO_MODE_FM);
+	add(14, "DmrRxEnd", 467725000, 446006250, RADIO_MODE_DMR);
+	add(15, "DmrJust", 462737500, 446006250, RADIO_MODE_DMR);
+	add(16, "GMRS 462.5625", 146520000, 146520000, RADIO_MODE_FM);	// the name is not a frequency
+	add(17, "Ham", 462562500, 462562500, RADIO_MODE_DMR);		// nor is this one
+	add(18, "GmrsP25", 462562500, 462562500, RADIO_MODE_P25);
+	add(19, "GmrsNxdn", 467600000, 467600000, RADIO_MODE_NXDN);
+	add(20, "GmrsFmEnd", 467725000, 467725000, RADIO_MODE_FM);
 	memset(&zone, 0, sizeof(zone));
 	strcpy(zone.name, "Air");
 	zone.count = NCH;
@@ -285,6 +300,12 @@ static radio_sm_t sm;
 static void req(uint8_t type, int32_t arg)
 {
 	radio_req_t r = { type, arg, 0 };
+	radio_sm_request(&sm, &r, now);
+}
+
+static void req2(uint8_t type, int32_t arg, uint32_t arg2)
+{
+	radio_req_t r = { type, arg, arg2 };
 	radio_sm_request(&sm, &r, now);
 }
 
@@ -711,8 +732,10 @@ static void test_bcast_vfo(void)
 }
 
 
-// W2WFP P line (w2wfp.md 53, CONFIG_PART95_FM_ONLY): FRS/GMRS transmits in FM only. The band's ends, a DMR channel
-// there refused at PTT with its own reason (receive goes on), FM keys, and a transmit frequency just outside keys
+// W2WFP P line (w2wfp.md 53, 62, CONFIG_PART95_FM_ONLY): FRS/GMRS is FM only, receive and transmit. The band's ends;
+// a digital channel there refused at selection (the frequency decides, never the name), split RX outside / TX there
+// received but refused at PTT, split FM keys; FM receives and keys (PTT and paging); step and scan skip refused
+// channels; the VFO is FM there with no digital mode allowed; the hotspot refuses those frequencies
 static void test_part95(void)
 {
 	CHECK(radio_part95_hz(462550000) && radio_part95_hz(462725000) && radio_part95_hz(467550000) &&
@@ -721,29 +744,147 @@ static void test_part95(void)
 	      !radio_part95_hz(467737500) && !radio_part95_hz(465000000) && !radio_part95_hz(146520000));
 #if CONFIG_PART95_FM_ONLY
 	start();
-	req(RREQ_ZONE_POS, 8);	// GmrsDMR: received, but no DMR transmit
+	// A digital channel on FRS/GMRS is refused at selection, by frequency only: the view stays where it was
+	CHECK(sm.view.zone_pos == 0 && hw.rx_hz == 118100000);
+	req(RREQ_ZONE_POS, 8);	// GmrsDMR
 	run(100);
-	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.view.ch.rx_hz == 462562500);
+	CHECK(sm.view.zone_pos == 0 && sm.view.channel_number == 1 && hw.rx_hz == 118100000 && hw.mode == RADIO_MODE_FM);
+	req(RREQ_ZONE_POS, 10);	// UhfDMR: receives on FRS 15, transmits below it
+	run(100);
+	CHECK(sm.view.zone_pos == 0 && hw.rx_hz == 118100000);
+	req(RREQ_ZONE_POS, 13);	// DmrRxEnd: 467.725, the top end included
+	run(100);
+	CHECK(sm.view.zone_pos == 0 && hw.rx_hz == 118100000);
+	req(RREQ_ZONE_POS, 16);	// Innocent: the name says nothing, the frequency does
+	run(100);
+	CHECK(sm.view.zone_pos == 0 && hw.rx_hz == 118100000);
+	req(RREQ_ZONE_POS, 17);	// GmrsP25
+	run(100);
+	CHECK(sm.view.zone_pos == 0 && hw.rx_hz == 118100000);
+	req(RREQ_ZONE_POS, 18);	// GmrsNxdn
+	run(100);
+	CHECK(sm.view.zone_pos == 0 && hw.rx_hz == 118100000);
+
+	// A name on FRS/GMRS does not block an FM channel elsewhere: the frequency decides, never the name
+	req(RREQ_ZONE_POS, 15);	// NameGmrs, FM on 146.520
+	run(100);
+	CHECK(sm.view.zone_pos == 15 && sm.view.ch.mode == RADIO_MODE_FM && hw.rx_hz == 146520000);
+
+	// GmrsFM: FM receive and FM transmit
+	req(RREQ_ZONE_POS, 9);
+	run(100);
+	CHECK(sm.view.zone_pos == 9 && sm.view.ch.mode == RADIO_MODE_FM && hw.rx_hz == 462562500);
+	hw.sig_hz = 462562500;
+	hw.sig_rssi = -50;
+	run(150);
+	CHECK(sm.view.state == RS_RX && hw.audio);
+	hw.sig_hz = 0;
+	run(100);
 	int tx = hw.tx_calls;
 	ptt(true);
-	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_PART95 && hw.tx_calls == tx);
-	ptt(false);
-	run(100);
-	CHECK(sm.view.state != RS_TX_DENIED);
-
-	req(RREQ_ZONE_POS, 9);	// GmrsFM: FM keys as ever
-	run(100);
-	ptt(true);
-	CHECK(sm.view.state == RS_TX && hw.tx_calls == tx + 1);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == tx + 1 && hw.tx_hz == 462562500);
 	ptt(false);
 	run(100);
 
-	req(RREQ_ZONE_POS, 10);	// UhfDMR: the transmit frequency decides, and 462.5375 is outside
+	// Step: from GmrsFM up passes UhfDMR (refused) and lands on DmrSplit, whose receive is outside the band
+	req(RREQ_CH_STEP, 1);
 	run(100);
+	CHECK(sm.view.zone_pos == 11 && sm.view.channel_number == 12 && sm.view.ch.mode == RADIO_MODE_DMR &&
+	      hw.rx_hz == 446006250 && hw.mode == RADIO_MODE_DMR);
+	// Its PTT is on 462.5625: refused with the Part 95 reason and nothing keyed
+	tx = hw.tx_calls;
 	ptt(true);
-	CHECK(sm.view.tx_deny != TXDENY_PART95);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_PART95 && hw.tx_calls == tx && !hw.keyed);
 	ptt(false);
 	run(100);
+	// Down from it passes UhfDMR again and lands on GmrsFM
+	req(RREQ_CH_STEP, -1);
+	run(100);
+	CHECK(sm.view.zone_pos == 9 && sm.view.ch.mode == RADIO_MODE_FM && hw.rx_hz == 462562500);
+
+	// A split FM channel transmitting on FRS/GMRS keys
+	req(RREQ_ZONE_POS, 12);	// FmSplit RX 446.00625, TX 462.5625
+	run(100);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM && hw.rx_hz == 446006250);
+	tx = hw.tx_calls;
+	ptt(true);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == tx + 1 && hw.tx_hz == 462562500);
+	ptt(false);
+	run(100);
+
+	// Just outside the band both ways is an ordinary DMR channel
+	req(RREQ_ZONE_POS, 14);	// DmrJust 462.7375 RX, 446.00625 TX
+	run(100);
+	CHECK(sm.view.zone_pos == 14 && sm.view.ch.mode == RADIO_MODE_DMR && hw.rx_hz == 462737500 && hw.mode == RADIO_MODE_DMR);
+	CHECK(sm.view.state == RS_IDLE);
+
+	// Zone scan visits only the usable channels here (GmrsFM and FmSplit); never the digital Part 95 ones
+	{
+		zone_t saved = zone;
+		zone.count = 5;
+		zone.channels[0] = 10;	// GmrsFM
+		zone.channels[1] = 9;	// GmrsDMR (refused)
+		zone.channels[2] = 11;	// UhfDMR (RX refused)
+		zone.channels[3] = 13;	// FmSplit
+		zone.channels[4] = 17;	// Innocent DMR (refused)
+		req(RREQ_ZONE, 0);
+		run(50);
+		req(RREQ_ZONE_POS, 0);
+		run(100);
+		CHECK(hw.rx_hz == 462562500 && sm.view.ch.mode == RADIO_MODE_FM);
+		req2(RREQ_SCAN, RSCAN_ZONE, 1);
+		bool saw0 = false, saw3 = false, bad = false;
+		for (int i = 0; i < 400; i++) {
+			run(10);
+			if (sm.view.scan != 0) {
+				saw0 = saw0 || sm.view.zone_pos == 0;
+				saw3 = saw3 || sm.view.zone_pos == 3;
+				bad = bad || sm.view.zone_pos == 1 || sm.view.zone_pos == 2 || sm.view.zone_pos == 4;
+			}
+			bad = bad || (hw.mode == RADIO_MODE_DMR && radio_part95_hz(hw.rx_hz));
+		}
+		CHECK(sm.view.scan != 0 && saw0 && saw3 && !bad);
+		req(RREQ_SCAN, RSCAN_STOP);
+		run(100);
+		zone = saved;
+	}
+
+	// VFO: an FM VFO switched to DMR and tuned into FRS/GMRS is FM again; no digital mode is allowed there; FM keys
+	start();
+	req(RREQ_VFO_SET, 446006250);
+	run(50);
+	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_FM);
+	req(RREQ_MODE, RADIO_MODE_DMR);
+	run(30);
+	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_DMR && hw.rx_hz == 446006250);
+	req(RREQ_VFO_SET, 462562500);
+	run(50);
+	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_FM && hw.rx_hz == 462562500 && hw.mode == RADIO_MODE_FM);
+	req(RREQ_MODE, RADIO_MODE_DMR);
+	run(30);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM && hw.mode == RADIO_MODE_FM);
+	tx = hw.tx_calls;
+	ptt(true);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == tx + 1 && hw.tx_hz == 462562500);
+	ptt(false);
+	run(100);
+	// A DMR VFO just outside stays DMR and moving into the band makes it FM again
+	req(RREQ_VFO_SET, 462737500);
+	run(50);
+	req(RREQ_MODE, RADIO_MODE_DMR);
+	run(30);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && hw.rx_hz == 462737500);
+	req(RREQ_VFO_SET, 467550000);
+	run(50);
+	CHECK(hw.rx_hz == 467550000 && sm.view.ch.mode == RADIO_MODE_FM && hw.mode == RADIO_MODE_FM);
+	req(RREQ_MODE, RADIO_MODE_DMR);
+	run(30);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM);
+	// The hotspot, which relays DMR, refuses FRS/GMRS on either side
+	CHECK(!radio_sm_hotspot_freq_ok(462562500, 462562500));
+	CHECK(!radio_sm_hotspot_freq_ok(462562500, 438500000));
+	CHECK(!radio_sm_hotspot_freq_ok(438500000, 462562500));
+	CHECK(radio_sm_hotspot_freq_ok(438500000, 438500000));
 #endif
 }
 

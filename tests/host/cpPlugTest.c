@@ -312,11 +312,65 @@ static void test_load(void)
 	check(cp_plug_load(6, &p) && p.listen_only, "a listen only record loads as one");
 }
 
+#if CONFIG_PART95_FM_ONLY
+static void set_rep(uint8_t *b, uint8_t i, uint32_t rx, uint32_t tx)
+{
+	uint8_t *r = &b[CP_PLUG_HDR + i * CP_PLUG_REP];
+	for (int k = 0; k < 4; k++) {
+		r[k] = (uint8_t)(rx >> (8 * k));
+		r[4 + k] = (uint8_t)(tx >> (8 * k));
+	}
+}
+
+// W2WFP P line (w2wfp.md 62): an FRS/GMRS repeater (RX or TX) refuses the Capacity Plus record whole; the band's ends
+// are included, just outside is an ordinary repeater
+static void test_part95(void)
+{
+	uint8_t b[CP_PLUG_MAX], v[CODEPLUG_SYS_HDR + CP_PLUG_MAX];
+	cp_plug_t p;
+	static const uint32_t bad[] = { 462550000u, 462725000u, 467550000u, 467725000u, 462562500u, 467700000u };
+	static const uint32_t good[] = { 462537500u, 462737500u, 467537500u, 467737500u };
+	int len;
+
+	for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+		len = block3(b, 3, 1);
+		set_rep(b, 0, bad[i], 466000000u);
+		expect("a repeater receiving on FRS/GMRS", parse(CODEPLUG_SYSTYPE_DMR_CP, 0, b, len, &p), false);
+		len = block3(b, 3, 1);
+		set_rep(b, 2, 461050000u, bad[i]);
+		expect("a repeater transmitting on FRS/GMRS", parse(CODEPLUG_SYSTYPE_DMR_CP, 0, b, len, &p), false);
+	}
+	for (unsigned i = 0; i < sizeof good / sizeof good[0]; i++) {
+		len = block3(b, 3, 1);
+		set_rep(b, 1, good[i], good[i]);
+		expect("a repeater just outside FRS/GMRS", parse(CODEPLUG_SYSTYPE_DMR_CP, 0, b, len, &p), true);
+	}
+	// Stored records: a bad record does not load, a clear one in the same slot does
+	len = block3(b, 2, 1);
+	set_rep(b, 1, 461025000u, 467562500u);
+	int rl = record(v, CODEPLUG_SYSTYPE_DMR_CP, CODEPLUG_SYS_TX, "Bad TX", b, len);
+	check(codeplug_kv_set(CODEPLUG_KEY_SYSTEM + 2, v, (uint16_t)rl), "FRS/GMRS TX repeater record stored");
+	check(!cp_plug_load(2, &p), "stored record with a TX repeater on FRS/GMRS: refused");
+	len = block3(b, 2, 1);
+	set_rep(b, 1, 462562500u, 466025000u);
+	rl = record(v, CODEPLUG_SYSTYPE_DMR_CP, CODEPLUG_SYS_TX, "Bad RX", b, len);
+	check(codeplug_kv_set(CODEPLUG_KEY_SYSTEM + 3, v, (uint16_t)rl), "FRS/GMRS RX repeater record stored");
+	check(!cp_plug_load(3, &p), "stored record with an RX repeater on FRS/GMRS: refused");
+	len = block3(b, 2, 1);
+	rl = record(v, CODEPLUG_SYSTYPE_DMR_CP, CODEPLUG_SYS_TX, "Clear", b, len);
+	check(codeplug_kv_set(CODEPLUG_KEY_SYSTEM + 2, v, (uint16_t)rl), "clear record stored");
+	check(cp_plug_load(2, &p), "clear record loads in the same slot");
+}
+#endif
+
 int main(void)
 {
 	test_parse();
 	test_cfg();
 	test_load();
+#if CONFIG_PART95_FM_ONLY
+	test_part95();
+#endif
 	sim_flash_free();
 	if (failures) {
 		printf("# cpPlugTest: %d checks, %d failures\n", checks, failures);

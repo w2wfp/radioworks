@@ -237,10 +237,16 @@ CPPLUG   = $(CPTAG) $(CORE)/codeplug/codeplug_records.c $(CORE)/codeplug/codeplu
 cpPlugTest: cpPlugTest.c $(CPPLUG) $(wildcard $(CORE)/codeplug/*.h $(CORE)/dmr/trunk/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_DMR_TRUNK=1 -o $@ cpPlugTest.c $(CPPLUG)
 
+# W2WFP P line (w2wfp.md 62): the same with CONFIG_PART95_FM_ONLY on, FRS/GMRS repeaters refused
+TESTS   += cpPlugTestPart95
+cpPlugTestPart95: cpPlugTest.c $(CPPLUG) $(wildcard $(CORE)/codeplug/*.h $(CORE)/dmr/trunk/*.h $(CORE)/radio/radio_part95.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_DMR_TRUNK=1 -DCONFIG_PART95_FM_ONLY=1 -o $@ cpPlugTest.c $(CPPLUG)
+
 run: run-cp
-run-cp: cpTest cpPlugTest
+run-cp: cpTest cpPlugTest cpPlugTestPart95
 	./cpTest
 	./cpPlugTest
+	./cpPlugTestPart95
 .PHONY: run-cp
 
 # The Connect Plus receive-only follower (core/dmr/trunk/cn_ms.c, docs/spec/dmr-connect-plus.md)
@@ -254,10 +260,16 @@ CNPLUG  = $(CPTAG) $(CORE)/codeplug/codeplug_records.c $(CORE)/codeplug/codeplug
 cnPlugTest: cnPlugTest.c $(CNPLUG) $(wildcard $(CORE)/codeplug/*.h $(CORE)/dmr/trunk/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_DMR_TRUNK=1 -o $@ cnPlugTest.c $(CNPLUG)
 
+# W2WFP P line (w2wfp.md 62): the same with CONFIG_PART95_FM_ONLY on, FRS/GMRS LCN frequencies refused
+TESTS   += cnPlugTestPart95
+cnPlugTestPart95: cnPlugTest.c $(CNPLUG) $(wildcard $(CORE)/codeplug/*.h $(CORE)/dmr/trunk/*.h $(CORE)/radio/radio_part95.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_DMR_TRUNK=1 -DCONFIG_PART95_FM_ONLY=1 -o $@ cnPlugTest.c $(CNPLUG)
+
 run: run-cn
-run-cn: cnTest cnPlugTest
+run-cn: cnTest cnPlugTest cnPlugTestPart95
 	./cnTest
 	./cnPlugTest
+	./cnPlugTestPart95
 .PHONY: run-cn
 
 TESTS   += pagerTest
@@ -456,6 +468,14 @@ radioCoreTestP25T: $(RCP25T) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dm
                    $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/p25/*.h) $(wildcard $(CORE)/air/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
 		-DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_AIR_RAW=1 -DHAL_VOCODER_LEND_BYTES=0x4000 -o $@ $(RCP25T) -lm
+
+# W2WFP P line (w2wfp.md 62): the same with CONFIG_PART95_FM_ONLY on, FRS/GMRS digital receive and transmit blocked
+TESTS   += radioCoreTestP25TPart95
+radioCoreTestP25TPart95: $(RCP25T) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
+                         $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/p25/*.h) $(wildcard $(CORE)/air/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
+		-DCONFIG_PART95_FM_ONLY=1 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_AIR_RAW=1 -DHAL_VOCODER_LEND_BYTES=0x4000 \
+		-o $@ $(RCP25T) -lm
 
 # The same with P25 Phase 2 (CONFIG_P25_PHASE2): the site's TDMA grants are followed on a board whose air receives them.
 # No vocoder lends memory
@@ -678,7 +698,7 @@ clockLocalTest: clockLocalTest.c $(CORE)/ui/clock_local.c $(CORE)/ui/clock_local
 	$(CC) $(CFLAGS) -Wshadow -Wconversion -o $@ clockLocalTest.c $(CORE)/ui/clock_local.c
 
 run: run-core
-run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoCodec radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend dmrRxLogTest radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
+run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoCodec radioCoreTestP25T radioCoreTestP25TPart95 radioCoreTestP25T2 radioCoreTestP25T2Lend dmrRxLogTest radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
           adcPcmTest sampleTapTest lineTapTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest keyassignTestNoDual volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest clockLocalTest afskTonegenTest
 	./aprsRadioTest
 	./afskTonegenTest
@@ -692,6 +712,7 @@ run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestModemVoice radioCoreT
 	./radioCoreTestNxdnModemVoice
 	./radioCoreTestP25Nxdn
 	./radioCoreTestP25T
+	./radioCoreTestP25TPart95
 	./dmrRxLogTest
 	./radioCoreTestP25T2
 	./radioCoreTestP25T2Lend

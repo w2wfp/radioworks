@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// W2WFP P line (docs/spec/w2wfp.md 53): the FRS/GMRS frequencies of 47 CFR Part 95, which RadioWorks' public builds
-// transmit on in FM only (CONFIG_PART95_FM_ONLY). Pure, so the radio core and the host tests share it
+// W2WFP P line (docs/spec/w2wfp.md 53, 62): the FRS/GMRS frequencies of 47 CFR Part 95. Public builds with
+// CONFIG_PART95_FM_ONLY allow only FM there: no digital receive or transmit. Pure, so the radio core, the codeplug
+// readers and the host tests share it
 #ifndef RADIO_PART95_H
 #define RADIO_PART95_H
 

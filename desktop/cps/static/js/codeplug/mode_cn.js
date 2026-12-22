@@ -222,6 +222,8 @@ export const cnSystem = {
 	fields: () => optionFields(),
 	classes: [],
 	tables: cnTables,
+	// Part 95: a DMR system with any LCN on FRS/GMRS is refused (w2wfp.md 62)
+	part95Freqs: (s) => (s.fields?.sites ?? []).flatMap((x) => (x.lcns ?? []).map((r) => r.hz)),
 	syncFields(s, m) {
 		s.fields = { ...(s.fields ?? newCnSystem()), talkgroups: cnTalkgroups(m, s).filter((x) => x.addr <= 0xFFFFFF).slice(0, CN_TGS).map((x) => ({ addr: x.addr })) };
 	},

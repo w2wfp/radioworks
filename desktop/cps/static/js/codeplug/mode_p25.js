@@ -174,6 +174,12 @@ export const p25System = {
 	noTxNote,
 	// a third transmit choice in the system form: transmit without registering (the field set while the radio transmits)
 	noRegField: "noReg",
+	// Frequencies that make the system digital on Part 95 (w2wfp.md 62): control channels and identifier plans
+	part95Freqs: (s) => (s.entries ?? []).flatMap((e) => {
+		if (e.cls === 0) return [e.rxHz, e.txHz];
+		if (e.cls === 2 && e.baseHz > 0) return [e.baseHz, e.baseHz + (e.txOffsetHz || 0)];
+		return [];
+	}),
 	fields: () => [
 		{ ...optHex("wacn", "editor.p25.wacn", 0xFFFFF, 5), help: "editor.p25.wacn_help", section: "identity" },
 		{ ...optHex("sysid", "editor.p25.sysid", 0xFFF, 3), help: "editor.p25.any_help", section: "identity" },

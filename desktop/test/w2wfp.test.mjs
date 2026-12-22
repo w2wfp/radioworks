@@ -2244,16 +2244,60 @@ test("power: L, M and H, and an older byte named as the level it gives", async (
 	assert.equal(powerOptions(t, 6).length, 4);
 });
 
-test("P line (w2wfp.md 53): FRS/GMRS transmits in FM only; a digital channel there is refused unless RX only", () => {
+test("P line (w2wfp.md 53, 62): FRS/GMRS is FM only, receive and transmit; a digital channel or system frequency there is refused", async () => {
 	assert.deepEqual([462537500, 462550000, 462725000, 462737500, 467537500, 467550000, 467725000, 467737500].map(part95Band),
 		[false, true, true, false, false, true, true, false]);
 	const m = empty();
-	const ch = (name, rxHz, txHz, mode, rxOnly) => newChannel({ name, rxHz, txHz, mode, rxOnly });
-	m.channels.push(ch("g1", 462562500, 462562500, "fm", false), ch("g2", 462562500, 462562500, "dmr", false),
-		ch("g3", 467600000, 467600000, "nxdn", false), ch("g4", 462562500, 462562500, "dmr", true),
-		ch("g5", 462550000, 467550000, "p25", false), ch("u1", 462537500, 462537500, "dmr", false));
-	const refused = validate(m).filter((p) => p.code === "part95_fm_only").map((p) => [p.level, p.item.name]);
-	assert.deepEqual(refused, [["error", "g2"], ["error", "g3"], ["error", "g5"]]);
+	const ch = (name, rxHz, txHz, mode, extra = {}) => newChannel({ name, rxHz, txHz, mode, ...extra });
+	m.channels.push(
+		ch("g1", 462562500, 462562500, "fm"),
+		ch("g2", 462562500, 462562500, "dmr"),
+		ch("g3", 467600000, 467600000, "nxdn"),
+		ch("g4", 462562500, 462562500, "dmr", { rxOnly: true }),	// refused now too (was allowed before 2.5.1)
+		ch("g5", 462550000, 467550000, "p25"),
+		ch("g6", 462562500, 446000000, "dmr"),	// RX inside, TX outside
+		ch("g7", 446000000, 467562500, "dmr"),	// RX outside, TX inside
+		ch("g8", 446000000, 462562500, "fm"),	// FM split: allowed
+		ch("u1", 462537500, 462537500, "dmr"),	// just outside both
+		ch("FRS 462.5625", 146520000, 146520000, "fm"),	// the name is not a frequency
+		ch("Ham", 462562500, 462562500, "dmr"),	// nor does this one save it
+		ch("k1", 462562500, 462562500, "fm", { kind: 3 }));	// a kind is digital, whatever the mode says
+	const refused = validate(m).filter((p) => p.table === "channels" && p.code === "part95_fm_only")
+		.map((p) => [p.level, p.item.name, p.field]);
+	assert.deepEqual(refused, [["error", "g2", "mode"], ["error", "g3", "mode"], ["error", "g4", "mode"],
+		["error", "g5", "mode"], ["error", "g6", "mode"], ["error", "g7", "mode"], ["error", "Ham", "mode"],
+		["error", "k1", "mode"]]);
+
+	// Systems: Tier III entries and plan, P25 control and identifier, Capacity Plus repeaters, Connect Plus LCNs
+	const { newSystem } = await import("../cps/static/js/codeplug/channelmodes.js");
+	const sys = (name, type, patch) => {
+		const s = newSystem(m, type, name);
+		patch(s);
+		m.systems.push(s);
+	};
+	sys("t3bad", 1, (s) => s.entries.push({ cls: 0, group: 0, control: true, flags: 0, chan: 1, rxHz: 462562500, txHz: 0, cc: null, raw: null }));
+	sys("t3plan", 1, (s) => { s.fields.planBaseHz = 462562500; });
+	sys("p25entry", 3, (s) => s.entries.push({ cls: 0, group: 0, control: true, iden: 0, chanNo: 0, rxHz: 0, txHz: 467562500, raw: null }));
+	sys("p25iden", 3, (s) => s.entries.push({ cls: 2, group: 1, baseHz: 457562500, spacingHz: 12500, txOffsetHz: 5000000, bwHz: 12500, tdma: false, slots: 2, raw: null }));
+	sys("cpbad", 5, (s) => s.fields.repeaters.push({ rxHz: 462562500, txHz: 467562500, cc: 1 }));
+	sys("cnbad", 7, (s) => s.fields.sites.push({ site: 1, net: 171, cc: null, lcns: [{ lcn: 1, ctrl: true, hz: 467562500 }] }));
+	const sysRefused = validate(m).filter((p) => p.table === "systems" && p.code === "part95_fm_only")
+		.map((p) => [p.level, p.item.name, p.field]);
+	assert.deepEqual(sysRefused, [["error", "t3bad", "entries"], ["error", "t3plan", "fields"],
+		["error", "p25entry", "entries"], ["error", "p25iden", "entries"], ["error", "cpbad", "fields"],
+		["error", "cnbad", "fields"]]);
+
+	// The message is clear, and it is an error: the editor's save and radio write paths stop on any error
+	const en = JSON.parse(readFileSync(new URL("../cps/i18n/en.json", import.meta.url), "utf8"));
+	assert.match(en["editor.problem.part95_fm_only"], /RX or TX/);
+	assert.match(en["editor.problem.part95_fm_only"], /FM/);
+	assert.ok(refused.every((r) => r[0] === "error") && sysRefused.every((r) => r[0] === "error"));
+	const app = readFileSync(new URL("../cps/static/js/editor/app.js", import.meta.url), "utf8");
+	for (const fn of ["saveFile", "planWrite"]) {
+		const at = app.indexOf(`function ${fn}(`);
+		assert.ok(at >= 0, fn);
+		assert.match(app.slice(at, at + 400), /const errors = problems\(\)\.filter\(\(p\) => p\.level === "error"\);\s*if \(errors\.length\)/, fn);
+	}
 });
 
 test("zone talk group limit (w2wfp.md 7): 64 per zone, 100 channels shared, RR split, CSV drop, validation", async () => {

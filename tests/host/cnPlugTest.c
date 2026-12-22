@@ -85,6 +85,51 @@ static int block2(uint8_t *b, uint8_t nsites, uint8_t ntg)
 	return n;
 }
 
+#if CONFIG_PART95_FM_ONLY
+static void set_lcn(uint8_t *b, uint8_t row, uint32_t hz)
+{
+	uint8_t *r = &b[CN_PLUG_HDR + CN_PLUG_SITE_HDR + (unsigned)row * CN_PLUG_ROW];
+	for (int k = 0; k < 4; k++) {
+		r[1 + k] = (uint8_t)(hz >> (8 * k));
+	}
+}
+
+// W2WFP P line (w2wfp.md 62): a Connect Plus LCN on FRS/GMRS refuses the record whole; the band's ends are included,
+// just outside is an ordinary LCN
+static void test_part95(void)
+{
+	uint8_t b[CN_PLUG_MAX], v[CODEPLUG_SYS_HDR + CN_PLUG_MAX];
+	cn_plug_t p;
+	static const uint32_t bad[] = { 462550000u, 462725000u, 467550000u, 467725000u, 462562500u, 467700000u };
+	static const uint32_t good[] = { 462537500u, 462737500u, 467537500u, 467737500u };
+	int blen, len;
+
+	for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+		blen = block2(b, 1, 2);
+		set_lcn(b, 0, bad[i]);
+		check(!parse(CODEPLUG_SYSTYPE_DMR_CN, b, blen, &p), "a control LCN on FRS/GMRS refused");
+		blen = block2(b, 1, 2);
+		set_lcn(b, 1, bad[i]);
+		check(!parse(CODEPLUG_SYSTYPE_DMR_CN, b, blen, &p), "a traffic LCN on FRS/GMRS refused");
+	}
+	for (unsigned i = 0; i < sizeof good / sizeof good[0]; i++) {
+		blen = block2(b, 1, 2);
+		set_lcn(b, 0, good[i]);
+		set_lcn(b, 1, good[i]);
+		check(parse(CODEPLUG_SYSTYPE_DMR_CN, b, blen, &p), "LCNs just outside FRS/GMRS taken");
+	}
+	blen = block2(b, 1, 2);
+	set_lcn(b, 1, 467562500u);
+	len = record(v, CODEPLUG_SYSTYPE_DMR_CN, CODEPLUG_SYS_TX, "Bad CN", b, blen);
+	check(codeplug_kv_set(CODEPLUG_KEY_SYSTEM + 2, v, (uint16_t)len), "FRS/GMRS LCN record stored");
+	check(!cn_plug_usable(2) && !cn_plug_load(2, &p), "stored record with an LCN on FRS/GMRS refused");
+	blen = block2(b, 1, 2);
+	len = record(v, CODEPLUG_SYSTYPE_DMR_CN, CODEPLUG_SYS_TX, "Clear CN", b, blen);
+	check(codeplug_kv_set(CODEPLUG_KEY_SYSTEM + 2, v, (uint16_t)len), "clear record stored");
+	check(cn_plug_usable(2) && cn_plug_load(2, &p), "clear record loads in the same slot");
+}
+#endif
+
 int main(void)
 {
 	uint8_t b[CN_PLUG_MAX], v[CODEPLUG_SYS_HDR + CN_PLUG_MAX];
@@ -141,6 +186,9 @@ int main(void)
 	check(codeplug_kind_built(CODEPLUG_KIND_DMR_CN) && codeplug_systype_built(CODEPLUG_SYSTYPE_DMR_CN), "kind 7 and type 7 built");
 	check(codeplug_kind_trunked(CODEPLUG_KIND_DMR_CN), "kind 7 is trunked");
 	check(codeplug_kind_group(CODEPLUG_KIND_DMR_CN), "kind 7 counts as talkgroup channel");
+#if CONFIG_PART95_FM_ONLY
+	test_part95();
+#endif
 	sim_flash_free();
 	if (failures) {
 		printf("# cnPlugTest: %d checks, %d failures\n", checks, failures);

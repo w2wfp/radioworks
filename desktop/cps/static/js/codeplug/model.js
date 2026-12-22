@@ -25,7 +25,8 @@ import { decodeIdent, encodeIdent, validateIdent } from "./ident.js";
 import { decodeFolders, encodeFolders } from "./contactfolders.js";
 import { decodeScans, encodeScans, scanEntries, tidyScanLists, LISTS_MAX as SCAN_LISTS_MAX, CHANNELS_MAX as SCAN_CHANNELS_MAX } from "./scanlists.js";
 import { decodeArea, keyValid, recordValid, KEYS, RECORD_KEYS, getValue, setValue, deleteValue, dedupe, putArea } from "./kv.js";
-import { decodeModes, encodeModes, syncModes, removeModes, validateModes, modeAreaUse, MODE_LIMITS } from "./channelmodes.js";
+import { decodeModes, encodeModes, syncModes, removeModes, validateModes, modeAreaUse, MODE_LIMITS, part95Band } from "./channelmodes.js";
+export { PART95_HZ, part95Band } from "./channelmodes.js";
 
 const REFS = ["contact", "rxList", "aprs"];
 
@@ -390,10 +391,8 @@ export function listenBand(hz) {
 	return null;
 }
 
-// W2WFP P line (w2wfp.md 53): the FRS/GMRS frequencies of 47 CFR Part 95, which transmit in FM only. The radio
-// refuses a DMR, P25 or NXDN PTT there, so the editor refuses to write such a channel unless it is RX only
-export const PART95_HZ = [[462550000, 462725000], [467550000, 467725000]];
-export const part95Band = (hz) => PART95_HZ.some(([lo, hi]) => hz >= lo && hz <= hi);
+// W2WFP P line (w2wfp.md 53, 62): the FRS/GMRS frequencies of 47 CFR Part 95, where the public radio allows FM only,
+// receive and transmit. The editor refuses to write a digital channel with RX or TX there (RX only too)
 
 // The bands a channel tunes (boards/dm32/board.c): the two transmit bands and the air band. A channel outside them is
 // one the radio could never tune, so an import leaves its row out instead of adding a channel that can only sit there
@@ -454,7 +453,8 @@ export function validate(m, { bands = null, features = null } = {}) {
 		if (c.mode === "dmr" && !c.kind && !c.contact && !c.rxOnly) warn("channels", c, "contact", "no_contact");
 		const band = listenBand(c.rxHz);
 		if (band && c.mode === "dmr") warn("channels", c, "mode", `listen_dmr_${band}`);
-		if (c.mode !== "fm" && !c.kind && !c.rxOnly && part95Band(c.txHz)) err("channels", c, "mode", "part95_fm_only");
+		// Part 95: FM only on FRS/GMRS, receive and transmit, plain channel or kind (w2wfp.md 62)
+		if ((c.mode !== "fm" || !!c.kind) && (part95Band(c.rxHz) || part95Band(c.txHz))) err("channels", c, "mode", "part95_fm_only");
 		for (const k of REFS) if (typeof c[k] === "number") warn("channels", c, k, "dangling", { number: c[k] });
 		if (c.dmrId > 0xFFFFFF) err("channels", c, "dmrId", "id_range");
 	}

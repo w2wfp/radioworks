@@ -11,6 +11,9 @@
 #include "p25/p25_codeplug.h"
 #include "codeplug/codeplug_modes.h"
 #include "radio/radio_bands.h"
+#if CONFIG_PART95_FM_ONLY
+#include "radio/radio_part95.h"
+#endif
 #if CONFIG_IMBE
 #include "p25/p25Voice.h"
 #endif
@@ -807,6 +810,21 @@ const p25p2_stats_t *radio_p25_p2_stats(void)
 // engine told), then the follower is told and ticked. From begin and every tick
 static uint32_t tune_cur_hz;
 
+// A frequency the follower's retune may tune: the receive bands, no listen-only band, and with Part 95 no FRS/GMRS
+static bool trunk_hz_ok(uint32_t hz)
+{
+	if (hz == 0 || !board_in_band(hz, false) || radio_listen_band(hz)) {
+		return false;
+	}
+#if CONFIG_PART95_FM_ONLY
+	// Part 95: P25 is digital: no control, voice or data channel on FRS/GMRS (w2wfp.md 62)
+	if (radio_part95_hz(hz)) {
+		return false;
+	}
+#endif
+	return true;
+}
+
 static void trunk_service(p25_mem_t *m)
 {
 	static const subtone_t no_tone = { TONE_NONE, 0 };
@@ -852,7 +870,7 @@ static void trunk_service(p25_mem_t *m)
 			p25_engine_set(&m->eng, &c);
 		} else {
 			// A frequency the radio can't receive stays untuned: the follower hears nothing there and moves on
-			if (hz != 0 && board_in_band(hz, false) && !radio_listen_band(hz)) {
+			if (trunk_hz_ok(hz)) {
 				board.radio->rx(hz, RADIO_BW_12K5, &no_tone);
 			} else {
 				stats.trunk_untuned++;
@@ -1083,6 +1101,17 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 			stats.begin_fails++;
 			return false;
 		}
+#if CONFIG_PART95_FM_ONLY
+		// Part 95: P25 is digital: a system with a control channel on FRS/GMRS is refused whole (w2wfp.md 62)
+		for (uint8_t i = 0; i < mem->load.ctl_count; i++) {
+			if (radio_part95_hz(mem->load.ctl[i].rx_hz) || radio_part95_hz(mem->load.ctl[i].tx_hz)) {
+				trunk = false;
+				mem = NULL;
+				stats.begin_fails++;
+				return false;
+			}
+		}
+#endif
 		// A receive-only provider, or no voice codec: listen only (no registration, no voice requests)
 		trunk_params(&mem->trunk, &mem->load,
 			     CONFIG_IMBE && !ch->rx_only && (p25_engine_fit(board.air) & AIR_FIT_TX) != 0,

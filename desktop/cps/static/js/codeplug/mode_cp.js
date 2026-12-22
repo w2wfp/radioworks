@@ -310,6 +310,8 @@ export const cpSystem = {
 	fields: () => [...optionFields("repeaters"), ...optionFields("calls")],
 	classes: [],
 	tables: cpTables,
+	// Part 95: a DMR system with any repeater on FRS/GMRS is refused (w2wfp.md 62)
+	part95Freqs: (s) => (s.fields?.repeaters ?? []).flatMap((r) => [r.rxHz, r.txHz]),
 	// The talk groups the record carries, from the system's channels, before it is written (channelmodes.js)
 	syncFields(s, m) {
 		// `monitor` is not a per-talk-group choice in this editor: the system's own option follows everything

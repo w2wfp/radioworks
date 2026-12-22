@@ -4,6 +4,9 @@
 #include "dmr/trunk/cn_plug.h"
 
 #include <string.h>
+#if CONFIG_PART95_FM_ONLY
+#include "radio/radio_part95.h"
+#endif
 
 static uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0] | ((uint16_t)p[1] << 8)); }
 static uint32_t rd32(const uint8_t *p) { return (uint32_t)rd16(p) | ((uint32_t)rd16(p + 2) << 16); }
@@ -63,6 +66,11 @@ static bool parse_impl(const codeplug_system_t *h, const uint8_t *block, int len
 			uint32_t hz = rd32(block + at + 1);
 			if (lcn == 0 || lcn > CN_LCN_MAX || hz == 0)
 				return false;
+#if CONFIG_PART95_FM_ONLY
+			// Part 95: DMR is digital: a system with an LCN on FRS/GMRS is refused whole (w2wfp.md 62)
+			if (radio_part95_hz(hz))
+				return false;
+#endif
 			uint16_t bit = (uint16_t)(1u << (lcn - 1u));
 			if (seen_lcn & bit)
 				return false;
