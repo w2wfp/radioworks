@@ -12561,36 +12561,34 @@ static void page_start(radio_sm_t *sm, uint32_t a, uint32_t b, uint32_t now_ms)
 		tones[n].ms = ms;
 		n++;
 	}
-	page_a_last = n > 0 ? tones[0].hz : 0;
-	page_b_last = n > 1 ? tones[1].hz : 0;
-	sm->page_side_n = 0;	// a new page: the last one's sidetone is over or not wanted
+	// The same refusals a transmission gets, asked before anything is keyed or touched: a receive only channel never
+	// pages, and a second page request while one is on air leaves the running page's steps and sidetone as they are
+	if (n == 0 || sm->view.ch.mode != RADIO_MODE_FM || sm->view.ch.rx_only || sm->set.tx_inhibit ||
+	    sm->hotspot || sm->host_audio ||
+	    (board.radio->tx_tone == NULL && (board.afsk == NULL || board.afsk->tx_gen_start == NULL)) || sm->page_on) {
+		beep(sm, BEEP_ERROR);
+		return;
+	}
 	// The lead-in silence and the gap the Paging tab sets (keys 0x8049 and 0x8048), as the encode section of a Kenwood's
-	// page has them (paging.md 3): silence first, then a tone, the gap, the next tone
-	sm->page_n = 0;
+	// page has them (paging.md 3): silence first, then a tone, the gap, the next tone. Built locally, so a refused
+	// request cannot overwrite a page that is on air
+	beep_seg_t seg[PAGER_STEPS_MAX];
+	uint8_t sn = 0;
 	// The lead-in: the silence the Paging tab sets, and never less than PAGER_LEAD_MS. A page that starts its first
 	// tone the instant the carrier appears loses the head of tone A to the far receiver's mute opening, and a decoder
 	// that measures tone A (a Kenwood's 2-tone decode does, to a tenth of a second) then hears a tone shorter than the
 	// one it was programmed for and never opens. The MDC burst keys a silent carrier first for the same reason
 	uint16_t lead = sm->page_delay_ms > PAGER_LEAD_MS ? sm->page_delay_ms : PAGER_LEAD_MS;
-	if (n != 0) {
-		sm->page_seg[sm->page_n].hz = 0;
-		sm->page_seg[sm->page_n].ms = lead;
-		sm->page_n++;
-	}
+	seg[sn].hz = 0;
+	seg[sn].ms = lead;
+	sn++;
 	for (uint8_t i = 0; i < n; i++) {
-		if (i != 0 && sm->page_gap_ms != 0 && sm->page_n + 2u <= PAGER_STEPS_MAX) {
-			sm->page_seg[sm->page_n].hz = 0;
-			sm->page_seg[sm->page_n].ms = sm->page_gap_ms;
-			sm->page_n++;
+		if (i != 0 && sm->page_gap_ms != 0 && sn + 2u <= PAGER_STEPS_MAX) {
+			seg[sn].hz = 0;
+			seg[sn].ms = sm->page_gap_ms;
+			sn++;
 		}
-		sm->page_seg[sm->page_n++] = tones[i];
-	}
-	// The same refusals a transmission gets, asked before anything is keyed: a receive only channel never pages
-	if (sm->page_n == 0 || sm->view.ch.mode != RADIO_MODE_FM || sm->view.ch.rx_only || sm->set.tx_inhibit ||
-	    sm->hotspot || sm->host_audio ||
-	    (board.radio->tx_tone == NULL && (board.afsk == NULL || board.afsk->tx_gen_start == NULL)) || sm->page_on) {
-		beep(sm, BEEP_ERROR);
-		return;
+		seg[sn++] = tones[i];
 	}
 	// Keying rules: already transmitting under PTT, the page rides on that transmission; an automatic transmission (no
 	// PTT) is never taken over; a keying in progress (PTT gate, pre-key hold, a denial) is never joined. Otherwise the

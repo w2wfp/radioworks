@@ -210,6 +210,7 @@ static const hal_radio_t fake_radio = {
 static struct {
 	bool active;
 	bool stuck;
+	bool refuse_flat;	// a board whose prompt FIFO path does not modulate FM: flat page requests fail
 	uint32_t until;
 	int starts, stops;
 } gen;
@@ -217,8 +218,10 @@ static bool g_start(uint16_t (*fn)(int16_t *, uint16_t, void *), void *ctx, bool
 {
 	(void)fn;
 	(void)ctx;
-	(void)flat;
 	gen.starts++;
+	if (flat && gen.refuse_flat) {
+		return false;
+	}
 	gen.active = true;
 	return true;
 }
@@ -6347,15 +6350,28 @@ static void test_page_keying(void)
 	run(1200);
 	CHECK(sm.view.state != RS_TX && !sm.page_on && !sm.page_keyed && !sm.ptt && hw.tx_off_calls == 1);
 
-	// The second OK pair while the page is on air is refused; the page still ends and releases TX
+	// The second OK pair while the page is on air is refused without touching the running page's steps, and the
+	// running page still ends and releases TX
 	start();
 	board.caps |= CAP_BEEP_NOT_IN_FM_TX;
 	settings(set_sig_begin_local);
+	uint8_t pcm0, segs0;
+	uint32_t count0;
+	radio_sm_page_stats(&pcm0, &segs0, &count0);
 	req2(RREQ_PAGE, (int32_t)((1000u << 16) | 300u), (1500u << 16) | 300u);
 	run(50);
-	req2(RREQ_PAGE, (int32_t)((1000u << 16) | 300u), (1500u << 16) | 300u);
+	CHECK(sm.view.state == RS_TX && sm.page_on && sm.page_n == 3 && sm.page_seg[1].hz == 1000 && sm.page_seg[2].hz == 1500);
+	uint8_t pn = sm.page_n, pstep = sm.page_step;
+	uint32_t pat = sm.page_at_ms;
+	req2(RREQ_PAGE, (int32_t)((1700u << 16) | 900u), (1900u << 16) | 900u);
 	run(20);
-	CHECK(sm.view.state == RS_TX && sm.page_on && hw.tx_calls == 1);
+	CHECK(sm.view.state == RS_TX && sm.page_on && sm.page_keyed && hw.tx_calls == 1);
+	CHECK(sm.page_n == pn && sm.page_step == pstep && sm.page_at_ms == pat);
+	CHECK(sm.page_seg[1].hz == 1000 && sm.page_seg[2].hz == 1500);
+	uint8_t pcm1, segs1;
+	uint32_t count1;
+	radio_sm_page_stats(&pcm1, &segs1, &count1);
+	CHECK(count1 == count0 + 1 && segs1 == 3);
 	run(1500);
 	CHECK(sm.view.state != RS_TX && !sm.page_on && !sm.ptt && hw.tx_off_calls == 1);
 

@@ -321,14 +321,15 @@ ends. An automatic transmission (no PTT) is never taken over, and a page is refu
 (PTT gate, pre-key hold, a denial). If `ptt_down` denies or refuses the keying, `ptt_release` clears it before the
 error beep. `page_poll` aborts a page if the radio leaves TX (time-out, hold), releases TX if the tone generator fails
 mid-page, stops the PCM path and releases TX if the board's `tx_busy()` never clears within the page's own length
-plus `PAGE_PCM_SLACK_MS`, and `fm_tx_end` stops the PCM path when any other path ends an FM transmission during a
-page. The page sidetone plays only after a complete page. Invariants: `sm->ptt` is true only while a keying is held
-or pending; `page_on` implies the page is in TX (or aborting this poll); every page keying has a bounded exit back
-to receive; a second page request while one is on air is refused without touching the running page; channel keys and
-channel selection stay live once the page exits. `page_start` and `page_end` also clear `sm->press_toned`, so a page
-never leaves a stale press-tone state for the next FM key-up. Test: `radioFeaturesTest` `test_page_keying` (DM-32 caps
-with the start tone on the speaker, tone failure, key refusal, PTT held, PTT release, TOT, PCM done and PCM stuck
-busy).
+plus `PAGE_PCM_SLACK_MS`, `fm_tx_end` stops the PCM path when any other path ends an FM transmission during a
+page. The page sidetone plays only after a complete page. Invariants:
+`sm->ptt` is true only while a keying is held or pending; `page_on` implies the page is in TX (or aborting this poll);
+every page keying has a bounded exit back to receive; a second page request while one is on air is refused without
+touching the running page's steps; channel keys and channel selection stay live once the page exits. `page_start`
+and `page_end` also clear `sm->press_toned`, so a page never leaves a stale press-tone state for the next FM key-up.
+Test: `radioFeaturesTest` `test_page_keying` (caps that play the start tone before keying, with the speaker tone set,
+refused second page, tone failure, key refusal, PTT held, PTT release, TOT, PCM done, PCM stuck
+busy, and the fallback to `tx_tone` when flat PCM is refused).
 
 The radio's menu gets a **Page** entry on a channel whose pager is on, and in the Contacts-style list for a
 talkgroup. Two confirmations, in this order:
