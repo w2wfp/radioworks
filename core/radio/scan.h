@@ -65,6 +65,7 @@ typedef struct {
 	// Where the scan started (CANCEL goes back there; priority revisits it). Dual watch keeps its two channels
 	// in the radio core, which alternates between them on SCAN_ACT_NEXT
 	uint16_t origin_pos;
+	uint16_t origin_zone;	// the zone the scan started in; a PTT-paused scan resumes there
 	uint32_t origin_hz;
 	bool origin_vfo;
 	uint16_t sweep_pos;	// the zone sweep's last position (priority revisits don't move it)

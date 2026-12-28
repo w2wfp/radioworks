@@ -780,7 +780,9 @@ Problems).
   a signal has been heard for the resume time. A reply inside it starts the wait over. Moving the radio (a channel
   or zone step, the VFO, dual watch) or any scan request ends the wait; Back and the scan key end it too, since the UI
   shows the paused scan as scanning (`radio_view_t.scan_resume`). Key 0x8023, seconds, 0-60: 0 PTT ends the scan as
-  before, absent 5.
+  before, absent 5. The pause keeps the scan's original zone index, list number and origin channel; the resume
+  restores them before starting the scan again, so a revert channel in another zone is only the PTT tune and does
+  not replace the scan's zone, list or Selected channel (18.5).
 - **Static scan screen.** Key 0x8024: 0 (or absent) static, 1 each channel. Static: while a zone scan searches
   (listen or probe), Home shows the channel the scan started from (its name, zone, frequencies and mode, kept by the
   UI while the radio isn't scanning, `ui_app_scan_view`), with the strip's scan chip; a stop holding a call shows as it
@@ -795,6 +797,35 @@ Problems).
   the squelch. A new scan list leaves its dwell blank in the editor: the radio's own 150 ms.
 - **Editor:** the Scan tab's "Every scan" box (resume, display); the Zone tab's list shows each zone's scan (its list's
   name or Own); undo covers scan lists.
+
+### 19.1 Invariants and proof for resume restoration
+
+Let `C = (zone, list, origin)` be the zone index, list number and origin channel of a running zone scan. The invariant
+is: if PTT paused `C`, then the resumed scan starts with the same `C`. Bounds: `zone` is the saved view's zone index,
+`list` is 0 or a value `scan_list_head` accepted (`1 <= list <= SCAN_LISTS_MAX`), and `origin` is 0 or the saved
+channel's 16-bit number. The proof follows the four state changes:
+1. `scan_start_with_list` sets `scan.origin_zone = view.zone_index` before `scan_begin`, and `scan_begin` preserves
+   `origin_zone` across its `memset`; for a listed scan `scan_list_apply` reads `origin_ch` from `view.channel_number`
+   before any stop is tuned. So `C` is defined once at scan start and not by later stops.
+2. `ptt_down` copies `scan.origin_zone`, `scan.list` and `scan.origin_ch` into the `w2_resume_*` fields before
+   `scan_stop` and before `scan_tune_number(rev)`; only when `scan.kind == SCAN_ZONE` and `w2_resume_ms != 0`. The
+   revert tune can therefore change the live zone and channel, never the saved tuple. The revert choice itself is
+   unchanged, so Selected, Last called, Last used, Priority and Selected + Talkback still tune and transmit per 18.5.
+3. The resume timer runs only for `w2_resume == 2`, scan off, no PTT, no hotspot, and no TX/RX for `w2_resume_ms`.
+   It calls `scan_resume`, which reads the saved zone, sets it, finds the saved origin channel in it and sets/tunes
+   that channel, then calls `scan_start_with_list(..., saved list)`. `scan_list_head` accepts the forced list when the
+   list exists; `scan_list_apply` then reads the restored `view.channel_number` as `origin_ch`. Thus every component
+   of the resumed `C` equals the saved one.
+4. A request that moves the radio or touches scan/VFO/dual clears `w2_resume` before it runs, so the resume helper
+   never runs after a user change. VFO and dual watch never set `w2_resume` (the pause is for `SCAN_ZONE` only), and
+   `w2_resume_ms` 0 never sets it: PTT still ends the scan as before. With saved `list == 0` and `origin == 0`
+   (no-list or zone-only scan), the helper forces no list and keeps the existing stop/origin behavior; the saved zone
+   is still the same zone because a no-list stop never leaves it. The restore scan is bounded by the saved zone's
+   channel count; no list or zone is copied outside the codeplug limits.
+
+Tests: `tests/host/radioFeaturesTest.c` `test_w2_scan_resume_restores_scan` (Selected + Talkback, Last called and
+Priority into another zone then resume back to the original zone, list and origin, a same-zone Talkback resume
+keeping origin for a later Selected PTT, and `scan_resume` 0 ending the scan).
 
 ## 20. Contact modes
 

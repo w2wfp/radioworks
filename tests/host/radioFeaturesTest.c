@@ -1837,6 +1837,164 @@ static void test_scan_list(void)
 	kv_zone_scan[0] = 0;
 }
 
+// W2WFP (w2wfp.md 19): PTT pauses a zone scan; the resume returns to the zone, list and origin channel it had before
+// PTT, even when the revert channel is a stop in another zone (w2wfp.md 18.5)
+static void test_w2_scan_resume_restores_scan(void)
+{
+	const uint16_t cross[] = { 2, 8 };
+
+	// Selected + Talkback to a stop in another zone: resume returns to the original zone and list, and scans on
+	start();
+	sm.w2_resume_ms = 1000;
+	add(8, "South", 145100000, RADIO_MODE_FM);
+	memset(&zone2, 0, sizeof(zone2));
+	strcpy(zone2.name, "Z2");
+	zone2.count = 1;
+	zone2.channels[0] = 8;
+	nzones = 2;
+	kv_scanlist(0, cross, 2, 0, 0, 0, 0, SCAN_REVERT_SELECTED_TALKBACK, 150, 200, 60000, 0, "Cross");
+	kv_zone_scan[0] = 1;
+	signal_on(0, 145100000, 40, no_tone);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_ZONE && sm.scan.list == 1 && sm.view.zone_index == 0);
+	for (int i = 0; i < 400 && !(sm.view.channel_number == 8 && sm.view.scan_phase == SCAN_PH_HOLD); i++) {
+		run(25);
+	}
+	CHECK(sm.view.channel_number == 8 && sm.view.zone_index == 1 && sm.view.scan_phase == SCAN_PH_HOLD);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == 8 && sm.view.zone_index == 1 &&
+	      sm.view.scan_resume == 1 && sm.view.state == RS_TX && hw.tx_hz == 145100000);
+	hw.sig[0].hz = 0;
+	req(RREQ_PTT, 0);
+	for (int i = 0; i < 400 && !(sm.view.scan == SCAN_ZONE && sm.view.scan_resume == 0); i++) {
+		run(25);
+	}
+	CHECK(sm.view.scan == SCAN_ZONE && sm.view.scan_resume == 0);
+	CHECK(sm.view.scan_list == 1 && sm.scan.list == 1 && sm.scan.origin_ch == 1 && sm.view.zone_index == 0 &&
+	      sm.view.channel_number == 2);
+	bool saw8 = false;
+	for (int i = 0; i < 80 && !saw8; i++) {
+		run(25);
+		saw8 = sm.view.channel_number == 8 && sm.view.zone_index == 1;
+		CHECK(sm.view.scan == SCAN_ZONE && sm.scan.list == 1);
+	}
+	CHECK(saw8);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+
+	// Last called to a channel in another zone: PTT tunes there, and resume returns to the original zone and list
+	start();
+	sm.w2_resume_ms = 1000;
+	add(8, "South", 145100000, RADIO_MODE_FM);
+	memset(&zone2, 0, sizeof(zone2));
+	strcpy(zone2.name, "Z2");
+	zone2.count = 1;
+	zone2.channels[0] = 8;
+	nzones = 2;
+	kv_scanlist(0, cross, 2, 0, 0, 0, 0, SCAN_REVERT_LAST_CALLED, 150, 200, 60000, 0, "CrossL");
+	kv_zone_scan[0] = 1;
+	signal_on(0, 145100000, 40, no_tone);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	for (int i = 0; i < 400 && !(sm.view.channel_number == 8 && sm.view.scan_phase == SCAN_PH_HOLD); i++) {
+		run(25);
+	}
+	CHECK(sm.view.channel_number == 8 && sm.view.zone_index == 1 && sm.view.scan_phase == SCAN_PH_HOLD);
+	hw.sig[0].hz = 0;
+	for (int i = 0; i < 200 && !(sm.view.channel_number == 2 && sm.view.scan_phase == SCAN_PH_LISTEN); i++) {
+		run(25);
+	}
+	CHECK(sm.view.channel_number == 2 && sm.view.zone_index == 0 && sm.scan.last_ch == 8);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == 8 && sm.view.zone_index == 1 &&
+	      sm.view.scan_resume == 1 && sm.view.state == RS_TX && hw.tx_hz == 145100000);
+	req(RREQ_PTT, 0);
+	for (int i = 0; i < 400 && !(sm.view.scan == SCAN_ZONE && sm.view.scan_resume == 0); i++) {
+		run(25);
+	}
+	CHECK(sm.view.scan == SCAN_ZONE && sm.view.scan_resume == 0);
+	CHECK(sm.view.scan_list == 1 && sm.scan.list == 1 && sm.scan.origin_ch == 1 && sm.view.zone_index == 0 &&
+	      sm.view.channel_number == 2);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+
+	// Priority 1 in another zone: PTT tunes there, and resume returns to the original zone and list
+	start();
+	sm.w2_resume_ms = 1000;
+	add(8, "South", 145100000, RADIO_MODE_FM);
+	memset(&zone2, 0, sizeof(zone2));
+	strcpy(zone2.name, "Z2");
+	zone2.count = 1;
+	zone2.channels[0] = 8;
+	nzones = 2;
+	const uint16_t two[] = { 2, 7 };
+	kv_scanlist(0, two, 2, 1, 8, 0, 0, SCAN_REVERT_PRIORITY, 150, 200, 60000, 0, "Pri");
+	kv_zone_scan[0] = 1;
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_ZONE && sm.scan.list == 1 && sm.view.channel_number == 2 && sm.view.zone_index == 0);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == 8 && sm.view.zone_index == 1 &&
+	      sm.view.scan_resume == 1 && sm.view.state == RS_TX && hw.tx_hz == 145100000);
+	req(RREQ_PTT, 0);
+	for (int i = 0; i < 400 && !(sm.view.scan == SCAN_ZONE && sm.view.scan_resume == 0); i++) {
+		run(25);
+	}
+	CHECK(sm.view.scan == SCAN_ZONE && sm.view.scan_resume == 0);
+	CHECK(sm.view.scan_list == 1 && sm.scan.list == 1 && sm.scan.origin_ch == 1 && sm.view.zone_index == 0 &&
+	      sm.view.channel_number == 2);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+
+	// Selected + Talkback in the same zone: the resumed scan keeps its origin channel, so a later Selected PTT goes
+	// to the channel the scan started on, not to the stop that talked back
+	start();
+	sm.w2_resume_ms = 1000;
+	const uint16_t three[] = { 5, 2, 7 };
+	kv_scanlist(0, three, 3, 0, 0, 0, 0, SCAN_REVERT_SELECTED_TALKBACK, 150, 200, 60000, 0, "Same");
+	kv_zone_scan[0] = 1;
+	signal_on(0, 145500000, 40, no_tone);	// Other: ch 5
+	req(RREQ_SCAN, RSCAN_ZONE);
+	for (int i = 0; i < 200 && !(sm.view.channel_number == 5 && sm.view.scan_phase == SCAN_PH_HOLD); i++) {
+		run(25);
+	}
+	CHECK(sm.view.channel_number == 5 && sm.view.scan_phase == SCAN_PH_HOLD);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == 5 && sm.view.zone_index == 0 &&
+	      sm.view.scan_resume == 1 && sm.view.state == RS_TX && hw.tx_hz == 145500000);
+	hw.sig[0].hz = 0;
+	req(RREQ_PTT, 0);
+	for (int i = 0; i < 400 && !(sm.view.scan == SCAN_ZONE && sm.view.scan_resume == 0); i++) {
+		run(25);
+	}
+	CHECK(sm.view.scan == SCAN_ZONE && sm.scan.origin_ch == 1 && sm.scan.list == 1);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == 1 && sm.view.zone_index == 0 &&
+	      sm.view.state == RS_TX && hw.tx_hz == 146520000);
+	req(RREQ_PTT, 0);
+
+	// scan_resume 0: PTT still ends the scan, and a talkback stop in another zone stays there
+	start();
+	sm.w2_resume_ms = 0;
+	add(8, "South", 145100000, RADIO_MODE_FM);
+	memset(&zone2, 0, sizeof(zone2));
+	strcpy(zone2.name, "Z2");
+	zone2.count = 1;
+	zone2.channels[0] = 8;
+	nzones = 2;
+	kv_scanlist(0, cross, 2, 0, 0, 0, 0, SCAN_REVERT_SELECTED_TALKBACK, 150, 200, 60000, 0, "Off");
+	kv_zone_scan[0] = 1;
+	signal_on(0, 145100000, 40, no_tone);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	for (int i = 0; i < 400 && !(sm.view.channel_number == 8 && sm.view.scan_phase == SCAN_PH_HOLD); i++) {
+		run(25);
+	}
+	CHECK(sm.view.channel_number == 8 && sm.view.zone_index == 1 && sm.view.scan_phase == SCAN_PH_HOLD);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == 8 && sm.view.zone_index == 1 &&
+	      sm.view.scan_resume == 0 && sm.view.state == RS_TX);
+	hw.sig[0].hz = 0;
+	req(RREQ_PTT, 0);
+	run(3000);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.scan_resume == 0 && sm.view.channel_number == 8 &&
+	      sm.view.zone_index == 1);
+}
+
 // W2WFP (w2wfp.md 36): receive sensitivity on FM. With the squelch set, a carrier under the level's floor doesn't open
 // it; a strong one does; Normal opens on the squelch alone, and an open squelch (0) hears everything
 static void test_rx_sens(void)
@@ -6345,6 +6503,7 @@ int main(void)
 	test_zone_scan();
 	test_scan_list();
 	test_w2_scan_resume();
+	test_w2_scan_resume_restores_scan();
 	test_scan_board_dwell();
 	test_scan_ptt_and_modes();
 	test_vfo_scan();

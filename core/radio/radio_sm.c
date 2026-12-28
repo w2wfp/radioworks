@@ -6421,9 +6421,11 @@ static void scan_config(const radio_sm_t *sm, uint8_t kind, scan_cfg_t *cfg)
 
 // The scan list the zone names, read when the scan starts: its header, and the timing that holds over the radio's own
 // settings (w2wfp.md 18.5). False when the zone scans its own channels: no list, or one that isn't there or is empty
-static bool scan_list_head(radio_sm_t *sm, scan_list_t *l, uint8_t *list)
+// force_list: 0xFF the zone's list (or none in zone-only mode); else the list a resumed scan kept (0: none)
+static bool scan_list_head(radio_sm_t *sm, scan_list_t *l, uint8_t *list, uint8_t force_list)
 {
-	uint8_t sel = sm->w2_zone_only ? 0 : scan_list_of_zone(sm->view.zone_index);	// the user's zone-only scan
+	uint8_t sel = force_list != 0xFFu ? force_list :
+		      (sm->w2_zone_only ? 0 : scan_list_of_zone(sm->view.zone_index));	// the user's zone-only scan
 	if (sel == 0 || sel > SCAN_LISTS_MAX || !scan_list_read((uint8_t)(sel - 1), l) || l->nch == 0) {
 		return false;
 	}
@@ -6459,7 +6461,7 @@ static void tscan_walk(radio_sm_t *sm, bool (*fn)(void *ctx, uint16_t num), void
 {
 	scan_list_t sl;
 	uint8_t list = 0;
-	if (scan_list_head(sm, &sl, &list)) {
+	if (scan_list_head(sm, &sl, &list, 0xFFu)) {
 		uint8_t buf[32];
 		for (uint16_t i = 0; i < sl.nch; i += sizeof buf / 2) {
 			int len = codeplug_kv_get_at((uint16_t)(CODEPLUG_KEY_W2_SCANLIST + list - 1u),
@@ -6606,7 +6608,8 @@ static void scan_list_apply(radio_sm_t *sm, const scan_list_t *l, uint8_t list)
 	sm->view.scan_list = list;	// its name the screen reads from the codeplug when it draws the strip (ui_svc_scan_list_name)
 }
 
-static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi_hz, uint32_t now_ms)
+static void scan_start_with_list(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi_hz, uint32_t now_ms,
+				 uint8_t force_list)
 {
 	scan_t *sc = &sm->scan;
 	if (scan_on(sc)) {
@@ -6644,7 +6647,7 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 	// W2WFP: the zone's scan list, when it names one (w2wfp.md 18.3)
 	scan_list_t sl;
 	uint8_t list = 0;
-	bool listed = kind == SCAN_ZONE && scan_list_head(sm, &sl, &list);
+	bool listed = kind == SCAN_ZONE && scan_list_head(sm, &sl, &list, force_list);
 	if (listed) {
 		// the list's timing holds over the radio's own; its own priority is the look-back's, not the sweep's
 		if (sl.dwell_ms != 0) {
@@ -6663,6 +6666,7 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 	sm->scan_twin_fm = sm->scan_fm_heard = SCAN_NO_POS;
 	sm->scan_pos = sm->view.zone_pos;
 	sc->origin_vfo = sm->view.vfo;
+	sc->origin_zone = sm->view.zone_index;
 	sc->origin_pos = sm->view.zone_pos;
 	sc->origin_hz = sm->view.ch.rx_hz;
 	sc->lo_hz = lo_hz;
@@ -6684,6 +6688,33 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 	}
 	activity(sm, now_ms);
 	scan_step(sm, now_ms);
+}
+
+static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi_hz, uint32_t now_ms)
+{
+	scan_start_with_list(sm, kind, lo_hz, hi_hz, now_ms, 0xFFu);
+}
+
+// W2WFP (w2wfp.md 19): restore the zone, list and origin channel a PTT-paused scan had before PTT, then start it again.
+// The PTT revert tune may have moved the receiver to another zone and stop; none of that changes the resumed origin
+static void scan_resume(radio_sm_t *sm, uint32_t now_ms)
+{
+	uint16_t zi = sm->w2_resume_zone;
+	zone_t z;
+	if (zi < codeplug_zone_count() && read_zone(zi, &z)) {
+		set_zone(sm, zi, &z);
+		if (sm->w2_resume_origin != 0) {
+			for (uint16_t i = 0; i < z.count; i++) {
+				channel_t ch;
+				if (z.channels[i] == sm->w2_resume_origin && channel_read(sm->w2_resume_origin, &ch)) {
+					set_channel(sm, i, &ch);
+					tune(sm, now_ms);
+					break;
+				}
+			}
+		}
+	}
+	scan_start_with_list(sm, SCAN_ZONE, 0, 0, now_ms, sm->w2_resume_list);
 }
 
 // Dual watch on ref[0] and ref[1], ref[sel] selected. Asked again with the same pair: only the selection changes. A
@@ -8879,6 +8910,9 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		if (sm->scan.kind == SCAN_ZONE && sm->w2_resume_ms != 0) {
 			sm->w2_resume = 1;
 			sm->view.scan_resume = 1;
+			sm->w2_resume_zone = sm->scan.origin_zone;
+			sm->w2_resume_list = sm->scan.list;
+			sm->w2_resume_origin = sm->scan.origin_ch;
 		}
 		scan_stop(sm, rev == 0 && !on_signal, now_ms);
 		if (rev != 0 && rev != sm->view.channel_number) {
@@ -13062,7 +13096,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		} else if (now_ms - sm->w2_resume_at >= sm->w2_resume_ms) {
 			sm->w2_resume = 0;
 			sm->view.scan_resume = 0;
-			scan_start(sm, SCAN_ZONE, 0, 0, now_ms);
+			scan_resume(sm, now_ms);
 			changed(sm);
 		}
 	}

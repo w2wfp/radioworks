@@ -447,6 +447,10 @@ typedef struct {
 	uint32_t w2_resume_at;
 	uint16_t w2_resume_ms;
 	uint8_t w2_resume;
+	// ... and what the scan had before PTT: its zone, list and origin channel (w2wfp.md 19)
+	uint16_t w2_resume_zone;
+	uint16_t w2_resume_origin;
+	uint8_t w2_resume_list;
 	bool w2_zone_only;
 	// W2WFP (w2wfp.md 24): after our NXDN call, waiting until w2_conf_until for the repeater's release with our unit
 	// ID (w2_conf_seq: the release count when we let go); w2_conf_mode: 0 off, 1 on. Shown on the screen with the

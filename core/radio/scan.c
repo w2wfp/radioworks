@@ -15,12 +15,13 @@ static void phase(scan_t *s, uint8_t p, uint32_t now_ms)
 
 void scan_begin(scan_t *s, uint8_t kind, const scan_cfg_t *cfg, uint32_t now_ms)
 {
-	uint16_t origin_pos = s->origin_pos;
+	uint16_t origin_pos = s->origin_pos, origin_zone = s->origin_zone;
 	uint32_t origin_hz = s->origin_hz, lo = s->lo_hz, hi = s->hi_hz;
 	bool origin_vfo = s->origin_vfo;
 	memset(s, 0, sizeof(*s));
 	// The caller sets the origin and the VFO range before scan_begin
 	s->origin_pos = origin_pos;
+	s->origin_zone = origin_zone;
 	s->origin_hz = origin_hz;
 	s->origin_vfo = origin_vfo;
 	s->lo_hz = lo;
