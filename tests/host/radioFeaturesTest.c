@@ -6432,13 +6432,43 @@ static void test_page_keying(void)
 	CHECK(sm.view.state != RS_TX && !sm.ptt);
 	board.caps = caps0;
 
+	// Tone-generator fallback: the prompt FIFO refuses flat page PCM, so the page falls back to tx_tone with the same
+	// caps and start tone. Both tones go out, the count is one, and the page unkeys when done
+	start();
+	board.caps |= CAP_BEEP_NOT_IN_FM_TX;
+	settings(set_sig_begin_local);
+	board.afsk = &fake_afsk;
+	gen.refuse_flat = true;
+	radio_sm_page_stats(&pcm0, &segs0, &count0);
+	req2(RREQ_PAGE, (int32_t)((1000u << 16) | 300u), (1500u << 16) | 300u);
+	run(50);
+	CHECK(sm.view.state == RS_TX && sm.page_on && sm.page_keyed && !sm.page_pcm && sm.ptt && hw.tx_calls == 1);
+	CHECK(gen.starts == 1 && gen.stops == 0);
+	radio_sm_page_stats(&pcm1, &segs1, &count1);
+	CHECK(pcm1 == 0 && segs1 == 3 && count1 == count0 + 1);
+	bool saw_a = false, saw_b = false;
+	for (int i = 0; i < 80 && sm.page_on; i++) {
+		run(25);
+		for (int k = 0; k < hw.tone_calls && k < 16; k++) {
+			saw_a = saw_a || hw.tone_log[k] == 1000;
+			saw_b = saw_b || hw.tone_log[k] == 1500;
+		}
+	}
+	CHECK(saw_a && saw_b);
+	CHECK(sm.view.state != RS_TX && !sm.page_on && !sm.page_keyed && !sm.ptt && hw.tx_off_calls == 1);
+	gen.refuse_flat = false;
+	board.caps = caps0;
+
 	// PCM path (DM-32): the board reports done, the page stops its path and unkeys
 	start();
 	board.afsk = &fake_afsk;
 	gen.until = now + 1000;
+	radio_sm_page_stats(&pcm0, &segs0, &count0);
 	req2(RREQ_PAGE, (int32_t)((1000u << 16) | 300u), (1500u << 16) | 300u);
 	run(50);
 	CHECK(sm.view.state == RS_TX && sm.page_on && sm.page_pcm && gen.starts == 1);
+	radio_sm_page_stats(&pcm1, &segs1, &count1);
+	CHECK(pcm1 == 1 && segs1 == 3 && count1 == count0 + 1);
 	run(1200);
 	CHECK(sm.view.state != RS_TX && !sm.page_on && !sm.page_pcm && !sm.ptt && gen.stops == 1 && hw.tx_off_calls == 1);
 
@@ -6467,6 +6497,18 @@ static void test_page_keying(void)
 	req(RREQ_CH_STEP, 1);
 	run(50);
 	CHECK(sm.view.zone_pos != pos);
+
+	// Power-off during a page cancels it at once and releases the key its page owned
+	start();
+	board.caps |= CAP_BEEP_NOT_IN_FM_TX;
+	settings(set_sig_begin_local);
+	req2(RREQ_PAGE, (int32_t)((1000u << 16) | 300u), (1500u << 16) | 1000u);
+	run(50);
+	CHECK(sm.view.state == RS_TX && sm.page_on && sm.page_keyed && sm.ptt);
+	req(RREQ_POWER_OFF, 0);
+	CHECK(sm.view.state != RS_TX && !sm.page_on && !sm.page_keyed && !sm.ptt && hw.tx_off_calls == 1);
+	req(RREQ_POWER_OFF, 1);
+	board.caps = caps0;
 }
 
 // W2WFP (paging.md 6): a page's sidetone waits for the carrier to drop. A board may close its speaker path while it

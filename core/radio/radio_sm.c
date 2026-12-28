@@ -431,6 +431,7 @@ static void beep(radio_sm_t *sm, uint8_t b)
 
 #if CONFIG_PAGER
 static void page_start(radio_sm_t *sm, uint32_t a, uint32_t b, uint32_t now_ms);	// W2WFP, before the request switch
+static void page_end(radio_sm_t *sm, bool complete, uint32_t now_ms);
 #endif
 
 _Static_assert(SIG_EV_COUNT == 3, "radio_settings_t.sig_* hold three events");
@@ -11562,6 +11563,15 @@ static void power_off_request(radio_sm_t *sm, const radio_req_t *req, uint32_t n
 		ptt_release(sm, false, now_ms);
 		fm_tx_end(sm, false, now_ms);	// shutdown does not wait for a sub-audio tail
 	}
+#if CONFIG_PAGER
+	if (sm->page_on || sm->page_keyed) {
+		page_end(sm, false, now_ms);
+		if (sm->ptt) {
+			ptt_release(sm, false, now_ms);
+		}
+		fm_tx_end(sm, false, now_ms);	// shutdown cancels the page at once
+	}
+#endif
 #else
 	(void)now_ms;
 #endif
@@ -12623,6 +12633,12 @@ static void page_start(radio_sm_t *sm, uint32_t a, uint32_t b, uint32_t now_ms)
 		}
 		page_keyed = true;
 	}
+	// The page is accepted and owns the page state from here: commit its steps and diagnostics in one place
+	page_a_last = n > 0 ? tones[0].hz : 0;
+	page_b_last = n > 1 ? tones[1].hz : 0;
+	sm->page_side_n = 0;	// a new page: the last one's sidetone is over or not wanted
+	sm->page_n = sn;
+	memcpy(sm->page_seg, seg, (unsigned)sn * sizeof seg[0]);
 	sm->page_keyed = page_keyed;	// held by the page, as the burst holds it
 	roger_cancel(sm);
 	dtmf_cancel(sm, now_ms);
