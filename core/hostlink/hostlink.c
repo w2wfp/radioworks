@@ -362,29 +362,17 @@ static size_t side_take(const uint8_t *buf, size_t len, uint32_t now, bool new_r
 		if (buf[0] != side->start) {
 			return 0;
 		}
-		switch (mode) {
-		case HOSTLINK_HOTSPOT:
+		bool cps_mid = (cps_mid_request != NULL) && cps_mid_request();
 #if CONFIG_HOTSPOT
-			if (!framer_idle()) {
-				return 0;
-			}
+		bool framer_free = framer_idle();
+#else
+		bool framer_free = true;
 #endif
-			break;
-		case HOSTLINK_CPS:
-			// With no part of a request held, the byte can't be CPS data. Noise that keeps arriving leaves
-			// no quiet gap, and must not hold the debug link off for as long as it lasts
-			if (!new_request && ((cps_mid_request == NULL) || cps_mid_request())) {
-				return 0;
-			}
-			break;
-		case HOSTLINK_TNC:
-			if (tnc->in_frame()) {
-				return 0;
-			}
-			break;
-		case HOSTLINK_IDLE:
-			break;
+		bool tnc_busy = (tnc != NULL) && tnc->in_frame();
+		if (!hostlink_side_start_allowed(mode, false, cps_mid, framer_free, tnc_busy)) {
+			return 0;
 		}
+		(void)new_request;
 	}
 	return side->feed(buf, len, now);
 }

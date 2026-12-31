@@ -94,10 +94,11 @@ band settings. `rx()` and `set_mode()` end AM.
 With an AM receiver chip behind a mixer, `rx_am` tunes the mixer's LO to hz plus the IF and the chip to the IF, and
 `status()` turns the chip's level reading into the squelch value and the RSSI.
 
-The second FD6818 set-up (the newer DM-32 RF section, `hardware-dm32.md` 8.10) does **not** take AM: `rx_am` refuses it
-there (`rx_tune`'s `rf_b`), so an air band channel on such a radio is FM receive, as it was before 1.8.0. 1.8.0 took AM
-there on the strength of that section's FM word in 0x47 being 0x0140, without a signal ever being heard through it, and
-a user's air band went silent; the refusal is back until AM is heard on one of those radios.
+A set-up B (newer RF section) variant takes AM only when it has an AM table: the DM-36's B2F8 set-up has one
+(`am_b2f8`, `hardware-dm36.md` 8.4) and receives AM; the DM-32's set-up B variant has none, so `rx_tune` still refuses
+AM there (`rf_b && fd.variant->am == NULL`) and an air band channel is FM receive, as it was before 1.8.0. 1.8.0 took
+AM on that section on the strength of its FM word in 0x47 being 0x0140, without a signal ever being heard through it,
+and a user's air band went silent; the refusal stays for the variant without an AM table.
 
 Why the squelch stays on noise_sq: the chip's own squelch (programming guide, squelch section) needs both RSSI 0x67 over
 0x78 and noise_sq under 0x4F. In AM the gain loop holds 0x67 near its target whether or not a signal is there, so only

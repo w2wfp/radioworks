@@ -1437,6 +1437,24 @@ static void test_hostlink_probe(void)
 	CHECK(hostlink_probe_feed(&p, cps, sizeof(cps), 5000, true, -1, &taken, &noise) == HOSTLINK_PROBE_NONE);
 }
 
+static void test_hostlink_side_start(void)
+{
+	// A CPS session accepts a debug frame whenever CPS holds no part of a request, even while noise keeps arriving
+	// without a quiet gap (hostlink_side_start_allowed has no new_request input).
+	CHECK(hostlink_side_start_allowed(HOSTLINK_CPS, false, false, false, false));
+	CHECK(!hostlink_side_start_allowed(HOSTLINK_CPS, false, true, false, false));
+	// Inside a side frame it is always allowed, whatever the other protocol is doing.
+	CHECK(hostlink_side_start_allowed(HOSTLINK_CPS, true, true, false, false));
+	CHECK(hostlink_side_start_allowed(HOSTLINK_HOTSPOT, true, false, false, true));
+	CHECK(hostlink_side_start_allowed(HOSTLINK_TNC, true, false, false, true));
+	// Start boundaries in the other modes stay as they were.
+	CHECK(hostlink_side_start_allowed(HOSTLINK_HOTSPOT, false, false, true, false));
+	CHECK(!hostlink_side_start_allowed(HOSTLINK_HOTSPOT, false, false, false, false));
+	CHECK(hostlink_side_start_allowed(HOSTLINK_TNC, false, false, false, false));
+	CHECK(!hostlink_side_start_allowed(HOSTLINK_TNC, false, false, false, true));
+	CHECK(hostlink_side_start_allowed(HOSTLINK_IDLE, false, true, false, true));
+}
+
 static void test_hostlink_side_hold(void)
 {
 	hostlink_side_hold_t h = { false, 0 };
@@ -1590,6 +1608,7 @@ int main(void)
 	test_ext_space();
 	test_hostlink_first_frame();
 	test_hostlink_probe();
+	test_hostlink_side_start();
 	test_hostlink_side_hold();
 	test_hostlink_dtr();
 	test_trial();

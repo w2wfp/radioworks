@@ -2576,3 +2576,53 @@ margin = 3,160 B, so 3,200 B leaves 40 B. The 96 B comes from the radio's remain
 
 **What it does not touch.** Firmware release naming rules, codeplug formats, board feature defaults, earlier releases
 or any other behavior.
+
+## 65. P2.5.2: DM-36 bench fixes and CPS update
+
+**Statement with bounds.** RadioWorks P2.5.2 brings three bench fixes to the public firmware: DM-36 air band AM receive
+on the set-up B variant with an AM table (B2F8), DM-36 VHF transmit drive capped at 1408, and DebugLink replies during
+a CPS session while VHF is keyed. The desktop app metadata in `desktop/package.json` and both root entries of
+`desktop/package-lock.json` are version `2.5.2`. Firmware stays tag-driven: tag `P2.5.2` names the release. The GitHub
+release notes use the plain `What's new:` format with the free-download line and `https://ko-fi.com/w2wfp`.
+
+**Precondition.** Release tag `P2.5.2` on public `main` at the release commit; a clean tree; the release workflow
+builds the DM-32UV and DM-36 images and both desktop programs.
+
+**Effect.** Package metadata and installer names report `2.5.2`; the release carries `radioworks_dm32.bin`,
+`radioworks_dm36.bin`, the Windows Setup and Portable programs and the macOS arm64 and x64 DMGs, all built by CI.
+Air band AM is accepted on DM-36 set-up B; DM-32 set-up B still stays FM receive. VHF drive on DM-36 is capped at
+1408; UHF is unchanged. A debug frame can start in a CPS session whenever CPS holds no partial request, even while
+noise keeps arriving; this host-link rule is shared by both radios. AES, DES and RC4 stay off in the default board
+configuration and the public tree has no encryption, private path or key.
+
+**Proof.**
+
+- **AM receive (`boards/dm32/radio_dm32.c`).** `rx_tune` refuses AM on set-up B only when `fd.variant->am == NULL`.
+  `fd6818_setup_b.c` gives `fd6818_variant_b_dmr_b2f8` an `am_b2f8` table and leaves the DM-32 variant without one;
+  `fd6818_set_am` writes that variant's AM table when present and falls back to the default AM words otherwise.
+  `receiveControlTest` checks AM accepted on B2F8 and refused on dmr6943. Mode text now says `AM` in the debug-link
+  summary, `mode=am` in GET_VIEW, and `AM` in the W2 UI facts. Side-effect paths checked: DM-32 set-up B stays FM
+  receive; FM/DMR receive is unchanged because the new test is inside the `am` condition; the air band remains
+  receive-only.
+- **VHF drive cap (`boards/dm36/pins.h`, `boards/dm32/radio_dm32.c`).** `BOARD_TX_DRIVE_MAX_VHF` is 1408 and only
+  the DM-36 defines it. `drive_at` clamps VHF (`hz < UHF_FROM_HZ`) after `bf_cal_power_level`; `drive_level`,
+  `tx_drive_level` and the key-up plan all take drive through `drive_at`/`level_drive`. `receiveControlTest` checks
+  VHF levels 0, 2 and 4 give 1408 and UHF gives 3000 unchanged. Side-effect paths checked: DM-32 defines neither
+  `BOARD_POWER_CAL_STEPS` nor `BOARD_TX_DRIVE_MAX_VHF`, so its calibrated table path is untouched; DM-36 UHF is
+  unchanged.
+- **DebugLink during keyed VHF (`core/hostlink/hostlink.h`, `hostlink_policy.c`, `hostlink.c`).** `side_take` now
+  asks `hostlink_side_start_allowed(mode, false, cps_mid, framer_idle, tnc_busy)` instead of requiring `new_request`
+  for a CPS session. In `HOSTLINK_CPS` a side frame may start whenever CPS holds no partial request, so continuous
+  line noise without a quiet gap no longer blocks DebugLink replies; inside a side frame it is always allowed.
+  `mmdvmTest` checks the policy for CPS (mid-request refused, no mid-request allowed), hotspot, TNC, idle and
+  in-frame. Side-effect paths checked: hotspot still waits for an idle MMDVM framer, TNC still waits while a TNC
+  frame is open, and a CPS partial request still blocks a side start. The rule is shared by DM-32 and DM-36.
+- **Checks run.** Full host suite: `make -C tests/host -j2` passed, 308 test invocations. `check_public.py --self-test`
+  and `check_public.py` passed; `check_no_web.py --self-test` and `check_no_web.py` passed; `check_doc_links.py`
+  passed. Firmware: `make BOARD=dm32` and `make BOARD=dm36` built both images with C-SKY GCC 14.2.0;
+  `make BOARD=dm32 stack-check` and `make BOARD=dm36 stack-check` reported every task fits. Tightest DM-32 stacks
+  (stack / deepest / free after 68 B port overhead and 128 B margin): radio 3200 / 2964 / 40 B, UI 2064 / 1820 /
+  48 B, start 2560 / 2364 / 0 B. DM-36: radio 3200 / 2964 / 40 B, UI 2064 / 1816 / 52 B, start 2560 / 2364 / 0 B.
+
+**What it does not touch.** Firmware release naming rules, codeplug formats, board feature defaults, earlier releases
+or any other behavior; no other feature work is included.

@@ -149,7 +149,11 @@ typedef enum {
 // side_start: the side protocol's start byte (a side frame after a held 0xE0 ends the probe), or -1. *taken: the bytes
 // of buf used; *noise: dropped bytes are added
 hostlink_probe_verdict_t hostlink_probe_feed(hostlink_probe_t *p, const uint8_t *buf, size_t len, uint32_t now_ms,
-					     bool new_request, int side_start, size_t *taken, uint32_t *noise);
+						     bool new_request, int side_start, size_t *taken, uint32_t *noise);
+
+// Whether a side frame may start now (hostlink_policy.c): always when its bytes are already in a frame; in a CPS
+// session whenever the CPS engine holds no part of a request, even while noise keeps arriving without a quiet gap
+bool hostlink_side_start_allowed(hostlink_mode_t mode, bool in_frame, bool cps_mid, bool framer_idle, bool tnc_in_frame);
 
 // The side protocol's hold (hostlink_policy.c)
 typedef struct {

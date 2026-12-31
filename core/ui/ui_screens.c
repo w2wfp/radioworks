@@ -4963,7 +4963,7 @@ void ui_w2_facts(const radio_view_t *v, const ui_state_t *s, ui_w2_facts_t *f)
 	sbuf_t b;
 	memset(f, 0, sizeof *f);
 	f->proto = v->ch.mode == RADIO_MODE_P25 ? "P25" : v->ch.mode == RADIO_MODE_NXDN ? "NXDN" :
-		v->ch.mode == RADIO_MODE_DMR ? "DMR" : "FM";
+		v->ch.mode == RADIO_MODE_DMR ? "DMR" : v->ch.mode == RADIO_MODE_FM && v->am ? "AM" : "FM";
 	sb_init(&b, f->power, sizeof f->power);
 	sb_str(&b, ui_w2_power_word(v->power, board.power_count, v->ch.power, v->temp));
 	f->bars = rssi_bars(v->rssi_dbm);

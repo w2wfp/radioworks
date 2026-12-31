@@ -40,6 +40,11 @@
 // The five power levels: steps of the calibration's nine. Not set with a wattmeter (hardware-dm36.md 8), so the PA
 // keys up and down at once, without the levels in watts and the ramps of power_levels.h
 #define BOARD_POWER_CAL_STEPS    { 0, 1, 4, 6, 8 }
+// Hardware-dm36.md 8.3: a VHF key at the raw factory row drive resets or hangs the handset. Cap VHF at the shared
+// fallback drive (1408, about 2 W; hardware-dm32.md 11.3), the known-safe drive of an uncalibrated HR_C7000 radio.
+// UHF was measured working on both handsets and is not capped. The actual drive is reported in the debug view's
+// tx_drive (debuglink.md section 39).
+#define BOARD_TX_DRIVE_MAX_VHF   1408u
 
 // Set-up B with the DM-36's DMR level into the HR_C7000 (0x48 = B2F8) and its air band entry
 // (drivers/rf/fd6818/fd6818_setup_b.c)

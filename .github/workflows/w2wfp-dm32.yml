@@ -317,7 +317,7 @@ jobs:
           body: |
             What's new:
 
-            Two-tone pager fix. Analog paging no longer gets stuck keyed. A refused page no longer overwrites a page that is already running, and power-off cancels a page. The radio needs the new firmware for this fix. Both the DM-32UV and the DM-36 get it.
+            DM-36 fixes and CPS 2.5.2. Air band AM receive now works on the DM-36 set-up with an AM table. VHF transmit no longer resets: the VHF drive is capped at 1408. DebugLink replies keep flowing while VHF is keyed. The DebugLink fix and the CPS update apply to both the DM-32UV and the DM-36. The radio needs the new firmware for these fixes.
 
             Free download, firmware and CPS for Windows and Mac: github.com/w2wfp/radioworks
 

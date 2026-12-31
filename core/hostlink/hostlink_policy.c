@@ -68,6 +68,25 @@ bool hostlink_kiss_second(uint8_t b)
 	return (b == 0xC0) || (b <= 0x06);
 }
 
+bool hostlink_side_start_allowed(hostlink_mode_t mode, bool in_frame, bool cps_mid, bool framer_idle,
+				 bool tnc_in_frame)
+{
+	if (in_frame) {
+		return true;
+	}
+	switch (mode) {
+	case HOSTLINK_HOTSPOT:
+		return framer_idle;
+	case HOSTLINK_CPS:
+		return !cps_mid;
+	case HOSTLINK_TNC:
+		return !tnc_in_frame;
+	case HOSTLINK_IDLE:
+	default:
+		return true;
+	}
+}
+
 void hostlink_side_hold_set(hostlink_side_hold_t *h, bool on, uint32_t now_ms)
 {
 	h->held = on;

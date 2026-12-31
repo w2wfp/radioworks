@@ -594,7 +594,11 @@ static void set_mode(radio_mode_t m)
 // transmission, dmr_tx_end): the burst switch already put the FD6818 in RX; on the same channel it stays as it is
 static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am, bool keep)
 {
-	if (!board_in_band(hz, false) || (am && (mode != RADIO_MODE_FM || rf_b))) {	// W2WFP: AM not on set-up B
+	// W2WFP: set-up B takes AM only where its variant has an AM entry (the DM-36's B2F8 set-up); the DM-32's
+	// set-up B has none and stays FM receive. Proof: fd6818_set_am writes only dev->variant->am when it is not
+	// NULL, so the check is the same table fd6818_set_am would use, and the DM-32 variant's NULL keeps 1.8.0's
+	// silence guard (hardware-dm32.md 8.10, airband-and-broadcast.md 3.3).
+	if (!board_in_band(hz, false) || (am && (mode != RADIO_MODE_FM || (rf_b && fd.variant->am == NULL)))) {
 		return false;
 	}
 	dmr_disarm();	// a retune ends DMR TX (the hotspot's rx() disarms too)
@@ -651,9 +655,9 @@ static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *tone)
 // Air band AM (docs/spec/airband-and-broadcast.md 3.3, hardware-dm32.md 8.7): FM receive with the FD6818's AM set-up
 // (its narrowest filter, the AF output on the AM demodulator, the gain loop). The speaker plays that output straight,
 // as in FM receive (speaker_source); no sub-audio. The 108-137 MHz signal comes in through the VHF LNA. Set-up B (the
-// newer RF section) is refused, as it was before 1.8.0: 1.8.0 took AM there on the strength of its FM word in 0x47 alone
-// and a user's air band went silent, so the air band is FM receive on that section until AM is heard on one. W2WFP
-// keeps this over upstream's set-up B AM entry (fd6818_setup_b.c), which goes unused here
+// newer RF section) takes AM only when its variant has an AM table: the DM-36's B2F8 set-up has one and receives AM;
+// the DM-32's variant has none and stays FM receive, as it was before 1.8.0 (1.8.0 took AM on that section on the
+// strength of its FM word in 0x47 alone and a user's air band went silent)
 static bool rx_am(uint32_t hz, radio_bw_t bw)
 {
 	return rx_tune(hz, bw, NULL, true, false);
@@ -678,7 +682,16 @@ static uint16_t drive_at(uint32_t hz, uint8_t level)
 {
 #ifdef BOARD_POWER_CAL_STEPS
 	static const uint8_t step[5] = BOARD_POWER_CAL_STEPS;
-	return bf_cal_power_level(hz, step[level > 4u ? 4u : level]);
+	uint16_t d = bf_cal_power_level(hz, step[level > 4u ? 4u : level]);
+#ifdef BOARD_TX_DRIVE_MAX_VHF
+	// The DM-36's VHF factory row is not the DM-32's row: the VHF PA resets the radio at the raw row drive
+	// (hardware-dm36.md 8.3). Keep VHF at or under the shared fallback drive (1408, about 2 W; hardware-dm32.md
+	// 11.3), the known-safe drive an uncalibrated board had before; UHF was measured good and is left alone.
+	if (hz < UHF_FROM_HZ && d > BOARD_TX_DRIVE_MAX_VHF) {
+		d = BOARD_TX_DRIVE_MAX_VHF;
+	}
+#endif
+	return d;
 #else
 	return dm32_level_drive_at(hz, level);
 #endif
