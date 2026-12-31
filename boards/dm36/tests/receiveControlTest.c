@@ -17,7 +17,7 @@ static uint32_t dac;
 
 static const band_t test_bands[] = { { 136000000u, 174000000u, true }, { 400000000u, 480000000u, true },
 	{ 108000000u, 137000000u, false } };
-const board_t board = { .name = "DM-36 test", .bands = test_bands, .band_count = 3, .radio = &dm32_radio };
+const board_t board = { .name = "DM-36 test", .bands = test_bands, .band_count = 3 };
 static uint16_t af, adc;
 static bool am_on;
 static uint32_t regs[C7_RF_MODE / 4u + 1u];
@@ -149,8 +149,8 @@ static void test_vhf_drive_cap(void)
 	assert(drive_at(145500000u, 2) == 1408u);
 	assert(drive_at(145500000u, 4) == 1408u);
 	assert(drive_at(446000000u, 2) == 3000u);
-	assert(board.radio->tx_drive_level(145500000u, 2) == 1408u);
-	assert(board.radio->tx_drive_level(446000000u, 2) == 3000u);
+	assert(drive_level(145500000u, 2) == 1408u);	// the function behind board.radio->tx_drive_level
+	assert(drive_level(446000000u, 2) == 3000u);
 }
 
 static void test_am_on_setup_b(void)
