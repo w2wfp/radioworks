@@ -2563,12 +2563,16 @@ builds the DM-32UV and DM-36 images and both desktop programs.
 
 **Effect.** Package metadata and installer names report `2.5.1`; the release carries `radioworks_dm32.bin`,
 `radioworks_dm36.bin`, the Windows Setup and Portable programs and the macOS arm64 and x64 DMGs, all built by CI.
-Both radios get the pager fix. AES stays off in the default board configuration and the public tree has no encryption,
-Lab2.0 file or key.
+Both radios get the pager fix. The DM-32UV and DM-36 radio task stack is 800 words (3,200 B), 96 B above the
+776-word default, to fit the 3,160 B worst case. AES stays off in the default board configuration and the public tree
+has no encryption, Lab2.0 file or key.
 
 **Proof.** Both pager commits are cherry-picked onto `main`; `git diff` against the prior `main` touches only
 `core/radio/radio_sm.c`, `docs/spec/paging.md` and `tests/host/radioFeaturesTest.c` plus the release metadata and
 notes. `tools/w2wfp/check_public.py` and `tools/w2wfp/check_no_web.py` pass, and the full host test suite passes.
+`boards/dm32/board.mk` sets `RADIO_TASK_STACK=800`: the worst chain is 2,964 B plus 68 B port overhead plus 128 B
+margin = 3,160 B, so 3,200 B leaves 40 B. The 96 B comes from the radio's remaining RAM (dm32 about 920 B free in
+`boards/dm32/config.mk`; dm36's heap keeps about 2.2 KiB spare in `boards/dm36/freertos_board.h`).
 
 **What it does not touch.** Firmware release naming rules, codeplug formats, board feature defaults, earlier releases
 or any other behavior.

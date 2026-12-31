@@ -17,3 +17,8 @@ MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_SAFE_AREA=1 -DGFX_MAX_ROWS=320u
 # squelch 5, the least value catching every call plus a margin. The dwell is set by CTCSS (70 ms; the scan's 25 ms
 # poll makes 55-75 one cost); the probes keep the defaults (a shorter FM probe leaves before the CTCSS decode)
 MCU_DEFS   += -DSCAN_SETTLE_MS=45 -DRADIO_SCAN_DWELL_MS=75
+# The radio task's worst case (tools/stack_check.py): the scan resume call chain needs 2,964 B + 68 B port
+# overhead + 128 B margin = 3,160 B. 800 words (3,200 B) leaves 40 B; the +96 B comes from the radio's
+# remaining RAM (boards/dm32/config.mk: about 920 B free; dm36's heap keeps about 2.2 KiB spare,
+# boards/dm36/freertos_board.h). The 776-word default left dm32 56 B over.
+MCU_DEFS   += -DRADIO_TASK_STACK=800
