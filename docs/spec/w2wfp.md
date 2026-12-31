@@ -2547,3 +2547,28 @@ unchanged).
 features (CPS_INFO/VERSION, whether `CPS_FAST` is listed), whether a codeplug password is set and what it guards
 (Security tab), and what the radio screen showed at the failure. Ask the user for those, a fresh read, and a Write
 again: the new message now names the cause and the next step instead of 0x0.
+
+## 64. P2.5.1: two-tone pager fix release
+
+**Statement with bounds.** RadioWorks P2.5.1 ships the two-tone pager fixes from the private pager branch as ordinary
+public RadioWorks code: `core/radio/radio_sm.c`, `docs/spec/paging.md` and `tests/host/radioFeaturesTest.c`. A refused
+page request leaves a running page untouched, and power-off cancels an active page and releases its key. The desktop
+app metadata in `desktop/package.json` and both root entries of `desktop/package-lock.json` are version `2.5.1`. The
+firmware stays tag-driven: `RFOUNDRY_GIT` carries the tagged commit and the workflow generates the CPS bundled-firmware
+record from `git describe --tags --always`, so tag `P2.5.1` names the release. The GitHub release notes use the same
+plain `What's new:` format as P2.5.0, with the free-download line and the Ko-fi line `https://ko-fi.com/w2wfp`.
+
+**Precondition.** Release tag `P2.5.1` on public `main` at the release commit; a clean tree; the release workflow
+builds the DM-32UV and DM-36 images and both desktop programs.
+
+**Effect.** Package metadata and installer names report `2.5.1`; the release carries `radioworks_dm32.bin`,
+`radioworks_dm36.bin`, the Windows Setup and Portable programs and the macOS arm64 and x64 DMGs, all built by CI.
+Both radios get the pager fix. AES stays off in the default board configuration and the public tree has no encryption,
+Lab2.0 file or key.
+
+**Proof.** Both pager commits are cherry-picked onto `main`; `git diff` against the prior `main` touches only
+`core/radio/radio_sm.c`, `docs/spec/paging.md` and `tests/host/radioFeaturesTest.c` plus the release metadata and
+notes. `tools/w2wfp/check_public.py` and `tools/w2wfp/check_no_web.py` pass, and the full host test suite passes.
+
+**What it does not touch.** Firmware release naming rules, codeplug formats, board feature defaults, earlier releases
+or any other behavior.

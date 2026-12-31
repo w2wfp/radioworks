@@ -317,13 +317,7 @@ jobs:
           body: |
             What's new:
 
-            DM-36 support. The Baofeng DM-36 is now supported and working, and its firmware is included in this release. The CPS now carries firmware for both the DM-32UV and the DM-36: select your radio in the CPS and it flashes the matching firmware, and stops if the connected radio does not match. The DM-36 receives P25 (including simulcast LSM/CQPSK), DMR, NXDN and FM, and analog two-tone paging works on it. The DM-32UV gets the same P25 and paging fixes in this firmware. The DM-36 is in the CPS radio list for editing and transfer.
-
-            CPS Transfer tab. The CPS can now copy a codeplug from one radio to another. It trims channels, zones, contacts and lists to what the target radio can store, and keeps the target radio's name, DMR ID, buttons, PIN and audio and display settings. The DM-36 and DM-1701 are now in the editor radio list.
-
-            Paging fix. Analog paging tones now reach the FM modulator through the prompt-tone mixer on the DM-32UV, and the DM-36 uses its modem tone generator for pages. Each page now clears the press-tone state at the start and end. The radio needs the new firmware for this fix.
-
-            Capacity Plus save fix. EZ Importer now turns each Capacity Plus carrier into its own repeater instead of pairing adjacent frequencies, and the Trunking System Save no longer crashes on the read-only talkgroup table.
+            Two-tone pager fix. Analog paging no longer gets stuck keyed. A refused page no longer overwrites a page that is already running, and power-off cancels a page. The radio needs the new firmware for this fix. Both the DM-32UV and the DM-36 get it.
 
             Free download, firmware and CPS for Windows and Mac: github.com/w2wfp/radioworks
 
