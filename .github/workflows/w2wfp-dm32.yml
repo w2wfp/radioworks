@@ -35,7 +35,7 @@ jobs:
     name: Host tests and editor tests
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Firmware host tests
         run: make -C tests/host -j"$(nproc)"
       # The same under AddressSanitizer and UndefinedBehaviorSanitizer: a read past a buffer (a scan list longer than
@@ -63,7 +63,7 @@ jobs:
     runs-on: ubuntu-24.04
     needs: tests
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
       - name: Build with the published C-SKY image
@@ -72,7 +72,7 @@ jobs:
         run: tools/docker/csky-toolchain/run.sh sh -c 'make BOARD=dm32 && make BOARD=dm32 stack-check && make BOARD=dm36 && make BOARD=dm36 stack-check'
       - name: Cache the C-SKY compiler (fallback)
         if: steps.image.outcome != 'success'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/toolchains/csky-elf
           key: csky-elf-${{ hashFiles('tools/build-csky-toolchain.sh', 'platform/hrc7000/platform.toml') }}
@@ -100,7 +100,7 @@ jobs:
         run: |
           mkdir -p build/w2wfp-firmware
           cp build/dm32/rfoundry_dm32.bin build/dm36/rfoundry_dm36.bin build/w2wfp-firmware/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: w2wfp-firmware
           # The images only, kept a day: the account's artifact storage (shared by its private repositories) filled with
@@ -115,13 +115,13 @@ jobs:
     runs-on: ubuntu-24.04
     needs: [tests, firmware]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # the version is git describe's
       # W2WFP (docs/spec/w2wfp.md 34): the CPS ships the firmware it was built with; its flasher installs and updates
       # with it, no build to choose
       - name: The firmware, from the firmware job
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: w2wfp-firmware
           path: build/fw
@@ -161,7 +161,7 @@ jobs:
           test -s build/desktop-app/static/firmware/radioworks_dm32.bin
           test -s build/desktop-app/static/firmware/radioworks_dm36.bin
           test -s build/desktop-app/static/firmware/bundled.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: w2wfp-cps-app
           path: build/desktop-app
@@ -172,12 +172,12 @@ jobs:
     runs-on: windows-latest
     needs: desktop-app   # the app pages built on Linux (desktop/build_app.py isn't made for Windows)
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - name: The app pages, from the desktop-app job
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: w2wfp-cps-app
           path: desktop/app
@@ -203,7 +203,7 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: w2wfp-cps-windows
           path: desktop/dist/*.exe
@@ -218,12 +218,12 @@ jobs:
     runs-on: macos-15-intel
     needs: desktop-app
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - name: The app pages, from the desktop-app job
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: w2wfp-cps-app
           path: desktop/app
@@ -248,7 +248,7 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run dist:mac
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: w2wfp-cps-macos
           path: desktop/dist/*.dmg
@@ -264,7 +264,7 @@ jobs:
     permissions:
       actions: write
     steps:
-      - uses: geekyeggo/delete-artifact@v5
+      - uses: geekyeggo/delete-artifact@v6
         with:
           name: w2wfp-cps-app
           failOnError: false
@@ -278,15 +278,15 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: w2wfp-firmware
           path: fw
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: w2wfp-cps-windows
           path: cps
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: w2wfp-cps-macos
           path: cps-mac
@@ -311,7 +311,7 @@ jobs:
           cp cps/*.exe cps-mac/*.dmg rel/
           ls -l rel
           sha256sum rel/*
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           name: RadioWorks ${{ github.ref_name }}
           body: |
